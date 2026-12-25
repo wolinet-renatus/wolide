@@ -135,7 +135,7 @@ impl CloudApiClient {
             .build_cloud_url("/")
             .ok()
             .and_then(|url| url.host_str().map(String::from))
-            .unwrap_or_else(|| "cloud.zed.dev".into())
+            .unwrap_or_else(|| "lango.wolinet.com".into())
     }
 
     pub async fn get_authenticated_user(

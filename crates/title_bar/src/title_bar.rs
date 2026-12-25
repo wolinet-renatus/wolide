@@ -1212,13 +1212,35 @@ impl TitleBar {
         }
     }
 
-    pub fn render_sign_in_button(&mut self, _: &mut Context<Self>) -> Button {
-        Button::new("sign_in", "Sign in with Lango")
-            .label_size(LabelSize::Small)
-            .tab_index(0isize)
-            .on_click(move |_, _window, cx| {
-                cx.open_url("https://lango.wolinet.com/ui/login/?redirect_to=https%3A%2F%2Flango.wolinet.com%2Fui%2F");
-            })
+    pub fn render_sign_in_button(&mut self, cx: &mut Context<Self>) -> Button {
+        let is_authenticated = language_model::LanguageModelRegistry::read_global(cx)
+            .provider(&language_model::LanguageModelProviderId::new("wolinet"))
+            .is_some_and(|provider| provider.is_authenticated(cx));
+
+        Button::new(
+            "sign_in",
+            if is_authenticated {
+                "WolID"
+            } else {
+                "Sign in with WolID"
+            },
+        )
+        .label_size(LabelSize::Small)
+        .tab_index(0isize)
+        .on_click(move |_, _window, cx| {
+            if let Some(provider) = language_model::LanguageModelRegistry::global(cx)
+                .read(cx)
+                .provider(&language_model::LanguageModelProviderId::new("wolinet"))
+            {
+                if provider.is_authenticated(cx) {
+                    cx.open_url("https://id.wolinet.com");
+                } else {
+                    provider.authenticate(cx).detach_and_log_err(cx);
+                }
+            } else {
+                cx.open_url("https://id.wolinet.com");
+            }
+        })
     }
 
     pub fn render_user_menu_button(&mut self, cx: &mut Context<Self>) -> impl Element {

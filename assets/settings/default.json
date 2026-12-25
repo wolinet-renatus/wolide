@@ -593,7 +593,7 @@
     "space": "•",
     "tab": "→",
   },
-  // Settings related to calls in Zed
+  // Settings related to calls in Wolide
   "calls": {
     // Join calls with the microphone live by default
     "mute_on_join": false,
@@ -1755,7 +1755,7 @@
     // Zero Data Retention
     "anthropic_retention": false,
   },
-  // Whether to disable all AI features in Zed.
+  // Whether to disable all AI features in Wolide.
   //
   // Default: false
   "disable_ai": false,
@@ -1787,7 +1787,7 @@
     //
     // Default: true
     "include_warnings": true,
-    // Settings for using LSP pull diagnostics mechanism in Zed.
+    // Settings for using LSP pull diagnostics mechanism in Wolide.
     "lsp_pull_diagnostics": {
       // Whether to pull for diagnostics or not.
       "enabled": true,

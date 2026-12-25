@@ -45,6 +45,7 @@ db.workspace = true
 git_ui_core.workspace = true
 gpui.workspace = true
 icons.workspace = true
+language_model.workspace = true
 livekit_client.workspace = true
 path.workspace = true
 project.workspace = true

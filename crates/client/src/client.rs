@@ -1455,7 +1455,18 @@ impl Client {
                         }
                     }
 
-                    // Start an HTTP server to receive the redirect from Zed's sign-in page.
+                    // Legacy `/native_app_signin` only exists in local/test harnesses.
+                    // Sovereign Wolide uses WolID OIDC PKCE (`https://id.wolinet.com`)
+                    // instead of `https://wolide.wolinet.com/native_app_signin`.
+                    let base = http.base_url();
+                    if !base.starts_with("http://127.0.0.1") && !base.starts_with("http://localhost")
+                    {
+                        anyhow::bail!(
+                            "Legacy native_app_signin is disabled; sign in with WolID (https://id.wolinet.com)"
+                        );
+                    }
+
+                    // Start an HTTP server to receive the redirect from test sign-in page.
                     let server = tiny_http::Server::http("127.0.0.1:0")
                         .map_err(|e| anyhow!(e).context("failed to bind callback port"))?;
                     let port = server

@@ -753,21 +753,20 @@ impl EditPredictionButton {
                             .into_any_element()
                     })
                     .separator()
-                    .entry("Sign In", None, |window, cx| {
+                    .entry("Sign in with WolID", None, |_window, cx| {
                         telemetry::event!(
                             "Edit Prediction Menu Action",
                             action = "sign_in",
-                            provider = "zed",
+                            provider = "wolinet",
                         );
-                        let client = Client::global(cx);
-                        window
-                            .spawn(cx, async move |cx| {
-                                client
-                                    .sign_in_with_optional_connect(true, &cx)
-                                    .await
-                                    .log_err();
-                            })
-                            .detach();
+                        if let Some(provider) = language_model::LanguageModelRegistry::global(cx)
+                            .read(cx)
+                            .provider(&language_model::LanguageModelProviderId::new("wolinet"))
+                        {
+                            provider.authenticate(cx).detach_and_log_err(cx);
+                        } else {
+                            cx.open_url("https://id.wolinet.com");
+                        }
                     })
                     .link_with_handler(
                         "Learn More",

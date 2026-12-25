@@ -376,7 +376,7 @@ pub struct SettingsContent {
     pub agent: Option<AgentSettingsContent>,
     pub agent_servers: Option<AllAgentServersSettings>,
 
-    /// Configuration of audio in Zed.
+    /// Configuration of audio in Wolide.
     pub audio: Option<AudioSettingsContent>,
 
     /// Whether or not to automatically check for updates.
@@ -384,7 +384,7 @@ pub struct SettingsContent {
     /// Default: true
     pub auto_update: Option<bool>,
 
-    /// This base keymap settings adjusts the default keybindings in Zed to be similar
+    /// This base keymap settings adjusts the default keybindings in Wolide to be similar
     /// to other common code editors. By default, Zed uses its own keymap, which
     /// corresponds to the "Zed" setting.
     ///
@@ -472,7 +472,7 @@ pub struct SettingsContent {
     /// Control what info is collected by Zed.
     pub telemetry: Option<TelemetrySettingsContent>,
 
-    /// Configuration of the terminal in Zed.
+    /// Configuration of the terminal in Wolide.
     pub terminal: Option<TerminalSettingsContent>,
 
     pub title_bar: Option<TitleBarSettingsContent>,
@@ -482,13 +482,13 @@ pub struct SettingsContent {
     /// Default: false
     pub vim_mode: Option<bool>,
 
-    // Settings related to calls in Zed
+    // Settings related to calls in Wolide
     pub calls: Option<CallSettingsContent>,
 
     /// Settings for the which-key popup.
     pub which_key: Option<WhichKeySettingsContent>,
 
-    /// Settings related to Vim mode in Zed.
+    /// Settings related to Vim mode in Wolide.
     pub vim: Option<VimSettingsContent>,
 
     /// Number of lines to search for modelines at the beginning and end of files.
@@ -730,7 +730,7 @@ impl strum::VariantNames for BaseKeymapContent {
     ];
 }
 
-/// Configuration of audio in Zed.
+/// Configuration of audio in Wolide.
 #[with_fallible_options]
 #[derive(Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema, MergeFrom, Debug)]
 pub struct AudioSettingsContent {
@@ -891,7 +891,7 @@ pub enum DockPosition {
     Right,
 }
 
-/// Configuration of voice calls in Zed.
+/// Configuration of voice calls in Wolide.
 #[with_fallible_options]
 #[derive(Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema, MergeFrom, Debug)]
 pub struct CallSettingsContent {

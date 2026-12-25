@@ -751,22 +751,7 @@ impl JsonSchema for LanguageModelProviderSetting {
                 {
                     "type": "string",
                     "enum": [
-                        "amazon-bedrock",
-                        "anthropic",
-                        "copilot_chat",
-                        "deepseek",
-                        "google",
-                        "lmstudio",
-                        "mistral",
-                        "ollama",
-                        "openai",
-                        "openai-subscribed",
-                        "opencode",
-                        "openrouter",
-                        "vercel_ai_gateway",
-                        "x_ai",
-                        "x_ai_subscribed",
-                        "zed.dev"
+                        "wolinet"
                     ]
                 },
                 {
