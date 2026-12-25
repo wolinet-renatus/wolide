@@ -93,6 +93,9 @@ pub struct DbThread {
     /// [`crate::sandboxing::ThreadSandboxGrants`].
     #[serde(default)]
     pub sandbox_grants: DbSandboxGrants,
+    /// Crash-durable autonomous run checkpoint persisted alongside the thread.
+    #[serde(default)]
+    pub durable_checkpoint: Option<crate::DurableRunCheckpoint>,
 }
 
 /// Serialized form of the sandbox permissions the user granted "for the rest of
@@ -178,6 +181,7 @@ impl SharedThread {
             ui_scroll_position: None,
             sandboxed_terminal_temp_dir: None,
             sandbox_grants: DbSandboxGrants::default(),
+            durable_checkpoint: None,
         }
     }
 
@@ -367,6 +371,7 @@ impl DbThread {
             ui_scroll_position: None,
             sandboxed_terminal_temp_dir: None,
             sandbox_grants: DbSandboxGrants::default(),
+            durable_checkpoint: None,
         })
     }
 }
@@ -993,6 +998,7 @@ mod tests {
             ui_scroll_position: None,
             sandboxed_terminal_temp_dir: None,
             sandbox_grants: DbSandboxGrants::default(),
+            durable_checkpoint: None,
         }
     }
 

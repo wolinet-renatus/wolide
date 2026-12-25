@@ -459,6 +459,20 @@ fn check_invalid_patterns(tool_name: &str, rules: &ToolRules) -> Option<String> 
     ))
 }
 
+/// Evaluates an autonomous tool call against Wolide's `risk_policy` thresholds,
+/// bridging `ToolRiskLevel` into `ToolPermissionDecision`.
+pub fn decide_autonomous_permission(
+    tool_name: &str,
+    terminal_command: Option<&str>,
+    max_auto_allow: crate::ToolRiskLevel,
+) -> ToolPermissionDecision {
+    let level = crate::classify_tool_risk(tool_name, terminal_command);
+    match crate::evaluate_risk_policy(level, max_auto_allow) {
+        crate::RiskPolicyDecision::AutoAllow => ToolPermissionDecision::Allow,
+        crate::RiskPolicyDecision::RequireApproval => ToolPermissionDecision::Confirm,
+    }
+}
+
 /// Convenience wrapper that extracts permission settings from `AgentSettings`.
 ///
 /// This is the primary entry point for tools to check permissions. It extracts

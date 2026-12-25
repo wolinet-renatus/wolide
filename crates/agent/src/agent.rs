@@ -1,9 +1,12 @@
+pub mod crew;
 mod db;
+pub mod durable_run;
 mod global_skills;
 mod legacy_thread;
 mod native_agent_server;
 pub mod outline;
 mod pattern_extraction;
+pub mod risk_policy;
 mod sandboxing;
 mod templates;
 #[cfg(test)]
@@ -14,12 +17,15 @@ mod tool_permissions;
 mod tools;
 
 use context_server::ContextServerId;
+pub use crew::*;
 pub use db::*;
+pub use durable_run::*;
 pub use global_skills::*;
 use itertools::Itertools;
 pub use native_agent_server::NativeAgentServer;
 use parking_lot::Mutex;
 pub use pattern_extraction::*;
+pub use risk_policy::*;
 pub use sandboxing::{
     SANDBOX_WRITE_EXCEPTIONS, ThreadSandbox, sandbox_worktree_writable_paths,
     settings_sandbox_policy, settings_thread_sandbox,
@@ -4174,6 +4180,17 @@ impl TerminalHandle for AcpTerminalHandle {
 /// (`disable_model_invocation`) skills, then drop the rest if they would push
 /// the catalog past the description budget.
 ///
+/// Selects the most relevant skills for a specific task query using
+/// `VirtualSkillRouter` so 500+ built-in skills never bloat the prompt.
+pub fn select_catalog_skills_for_query(skills: &[Skill], query: &str) -> Vec<SkillSummary> {
+    agent_skills::VirtualSkillRouter::route_summaries(
+        skills,
+        query,
+        MAX_SKILL_DESCRIPTIONS_SIZE,
+        24,
+    )
+}
+
 /// Returns `SkillSummary` values rather than full `Skill`s so that the
 /// (potentially ~100KB) skill bodies aren't cloned just to be discarded by
 /// `ProjectContext::new`, which only needs the summary fields.

@@ -2631,6 +2631,149 @@ pub async fn fetch_lango_skill_content(
     Ok(body)
 }
 
+/// Lightweight virtual skill router inspired by lazy tool/skill discovery.
+///
+/// Instead of stuffing all 500+ built-in skill descriptions into every prompt
+/// (or arbitrarily truncating at `MAX_SKILL_DESCRIPTIONS_SIZE`), `VirtualSkillRouter`
+/// scores skills against the current task query and packs the most relevant
+/// `SkillSummary` entries within the byte and count budgets.
+pub struct VirtualSkillRouter;
+
+#[derive(Debug, Clone)]
+pub struct RoutedSkill<'a> {
+    pub skill: &'a Skill,
+    pub score: u32,
+}
+
+impl VirtualSkillRouter {
+    /// Scores and selects the most relevant model-invocable skills for `query`,
+    /// bounded by `max_bytes` (sum of `name.len() + description.len()`) and `max_results`.
+    pub fn route<'a>(
+        skills: &'a [Skill],
+        query: &str,
+        max_bytes: usize,
+        max_results: usize,
+    ) -> Vec<RoutedSkill<'a>> {
+        let query_tokens = tokenize_skill_query(query);
+        let query_lower = query.trim().to_ascii_lowercase();
+
+        let mut scored: Vec<RoutedSkill<'a>> = skills
+            .iter()
+            .filter(|skill| !skill.disable_model_invocation)
+            .filter_map(|skill| {
+                let score = score_skill(skill, &query_lower, &query_tokens);
+                if query_tokens.is_empty() || score > 0 {
+                    Some(RoutedSkill { skill, score })
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        // Sort descending by score, then by source precedence, then deterministically by name.
+        scored.sort_by(|a, b| {
+            b.score
+                .cmp(&a.score)
+                .then_with(|| b.skill.source.precedence().cmp(&a.skill.source.precedence()))
+                .then_with(|| a.skill.name.cmp(&b.skill.name))
+        });
+
+        let mut selected = Vec::new();
+        let mut used_bytes = 0usize;
+        for entry in scored {
+            if selected.len() >= max_results {
+                break;
+            }
+            let entry_bytes = entry.skill.name.len() + entry.skill.description.len();
+            if used_bytes.saturating_add(entry_bytes) > max_bytes {
+                continue;
+            }
+            used_bytes += entry_bytes;
+            selected.push(entry);
+        }
+        selected
+    }
+
+    /// Convenience wrapper returning `SkillSummary` values ready for prompt injection.
+    pub fn route_summaries(
+        skills: &[Skill],
+        query: &str,
+        max_bytes: usize,
+        max_results: usize,
+    ) -> Vec<SkillSummary> {
+        Self::route(skills, query, max_bytes, max_results)
+            .into_iter()
+            .map(|r| SkillSummary::from(r.skill))
+            .collect()
+    }
+}
+
+impl SkillIndex {
+    /// Returns up to `limit` skill summaries matching `query` across project,
+    /// global, and built-in skills, keeping prompt token usage bounded.
+    pub fn route_for_query(&self, query: &str, max_bytes: usize, limit: usize) -> Vec<SkillSummary> {
+        let mut combined = Vec::new();
+        for group in &self.project_skills {
+            combined.extend(group.skills.iter().cloned());
+        }
+        combined.extend(self.global_skills.iter().cloned());
+        combined.extend(builtin_skills());
+        VirtualSkillRouter::route_summaries(&combined, query, max_bytes, limit)
+    }
+}
+
+fn tokenize_skill_query(query: &str) -> Vec<String> {
+    const STOP_WORDS: &[&str] = &[
+        "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how", "i", "in", "is",
+        "it", "of", "on", "or", "that", "the", "this", "to", "use", "with", "you",
+    ];
+    let mut tokens: Vec<String> = query
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+        .map(|s| s.trim_matches(|c| c == '-' || c == '_').to_ascii_lowercase())
+        .filter(|s| s.len() >= 2 && !STOP_WORDS.contains(&s.as_str()))
+        .collect();
+    tokens.sort();
+    tokens.dedup();
+    tokens
+}
+
+fn score_skill(skill: &Skill, query_lower: &str, query_tokens: &[String]) -> u32 {
+    if query_tokens.is_empty() {
+        return 1;
+    }
+    let name_lower = skill.name.to_ascii_lowercase();
+    let desc_lower = skill.description.to_ascii_lowercase();
+
+    let mut score = 0u32;
+    if !query_lower.is_empty() {
+        if name_lower == *query_lower {
+            score += 120;
+        } else if name_lower.contains(query_lower) || query_lower.contains(&name_lower) {
+            score += 45;
+        }
+    }
+
+    for token in query_tokens {
+        if name_lower == *token {
+            score += 50;
+        } else if name_lower.contains(token.as_str()) {
+            score += 25;
+        }
+        if desc_lower.contains(token.as_str()) {
+            score += 8;
+        }
+    }
+
+    if score > 0 {
+        score += match skill.source {
+            SkillSource::ProjectLocal { .. } => 6,
+            SkillSource::Global => 3,
+            SkillSource::BuiltIn => 0,
+        };
+    }
+    score
+}
+
 #[cfg(test)]
 mod lango_and_builtin_tests {
     use super::*;
@@ -2639,5 +2782,39 @@ mod lango_and_builtin_tests {
     fn test_all_builtin_skills_parse() {
         let parsed = builtin_skills();
         assert_eq!(parsed.len(), BUILTIN_SKILL_ENTRIES.len());
+    }
+
+    #[test]
+    fn test_virtual_skill_router_prioritizes_relevant_builtin_skills() {
+        let skills = builtin_skills();
+        let routed = VirtualSkillRouter::route_summaries(
+            &skills,
+            "ui ux pro max design",
+            MAX_SKILL_DESCRIPTIONS_SIZE,
+            8,
+        );
+        assert!(!routed.is_empty());
+        assert!(routed.len() <= 8);
+        assert!(
+            routed.iter().any(|s| s.name == "ui-ux-pro-max"),
+            "expected ui-ux-pro-max to be routed for UI/UX design query, got: {:?}",
+            routed.iter().map(|s| &s.name).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn test_virtual_skill_router_respects_byte_budget_and_disable_flag() {
+        let mut skills = builtin_skills();
+        if let Some(first) = skills.first_mut() {
+            first.disable_model_invocation = true;
+        }
+        let disabled_name = skills[0].name.clone();
+        let routed = VirtualSkillRouter::route(&skills, "", 1024, 20);
+        let total_bytes: usize = routed
+            .iter()
+            .map(|r| r.skill.name.len() + r.skill.description.len())
+            .sum();
+        assert!(total_bytes <= 1024);
+        assert!(!routed.iter().any(|r| r.skill.name == disabled_name));
     }
 }

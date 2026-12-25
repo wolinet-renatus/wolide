@@ -1392,6 +1392,8 @@ pub struct Thread {
     /// already-granted permissions skip the approval prompt.
     /// Never persisted — lives and dies with this thread.
     sandbox_grants: Rc<RefCell<ThreadSandboxGrants>>,
+    /// Persisted crash-durable autonomous run checkpoint for this thread.
+    durable_checkpoint: Option<crate::DurableRunCheckpoint>,
 }
 
 impl Thread {
@@ -1531,6 +1533,7 @@ impl Thread {
             inherits_parent_model_settings: true,
             sandboxed_terminal_temp_dir: None,
             sandbox_grants: Rc::new(RefCell::new(ThreadSandboxGrants::default())),
+            durable_checkpoint: None,
         }
     }
 
@@ -1913,7 +1916,34 @@ impl Thread {
             sandbox_grants: Rc::new(RefCell::new(ThreadSandboxGrants::from_db(
                 &db_thread.sandbox_grants,
             ))),
+            durable_checkpoint: db_thread.durable_checkpoint.map(|cp| {
+                let mut ctrl = crate::DurableRunController::from_checkpoint(cp);
+                ctrl.mark_resumed();
+                ctrl.into_checkpoint()
+            }),
         }
+    }
+
+    /// Starts a crash-durable autonomous crew run on this thread after validating
+    /// disjoint write scopes and the independent verifier gate.
+    pub fn start_durable_run(
+        &mut self,
+        run_id: impl Into<String>,
+        plan: &crate::CrewPlan,
+        budget: crate::CrewBudget,
+    ) -> Result<()> {
+        plan.validate()?;
+        let ctrl = crate::DurableRunController::start_from_plan(run_id, plan, budget);
+        self.durable_checkpoint = Some(ctrl.into_checkpoint());
+        Ok(())
+    }
+
+    pub fn durable_checkpoint(&self) -> Option<&crate::DurableRunCheckpoint> {
+        self.durable_checkpoint.as_ref()
+    }
+
+    pub fn set_durable_checkpoint(&mut self, checkpoint: Option<crate::DurableRunCheckpoint>) {
+        self.durable_checkpoint = checkpoint;
     }
 
     pub fn sandbox_status(&self, cx: &App) -> Option<(ThreadSandbox, ThreadSandbox)> {
@@ -2008,6 +2038,7 @@ impl Thread {
             }),
             sandboxed_terminal_temp_dir: self.sandboxed_terminal_temp_dir.clone(),
             sandbox_grants: self.sandbox_grants.borrow().to_db(),
+            durable_checkpoint: self.durable_checkpoint.clone(),
         };
 
         cx.background_spawn(async move {
