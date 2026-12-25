@@ -1,0 +1,7 @@
+// Server-specific settings
+//
+// For a full list of overridable settings, and general information on settings,
+// see the documentation: https://docs.wolinet.com/configuring-wolide#settings-files
+{
+  "lsp": {},
+}

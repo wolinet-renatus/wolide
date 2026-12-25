@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 200" fill="none">
+  <defs>
+    <linearGradient id="wolideWordGrad" x1="0" y1="180" x2="880" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1163ec"/>
+      <stop offset="50%" stop-color="#4975f0"/>
+      <stop offset="100%" stop-color="#93b3f9"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(18, 12) scale(0.34)">
+    <rect x="28" y="28" width="456" height="456" rx="115" fill="#0b1220"/>
+    <rect x="28" y="28" width="456" height="456" rx="115" stroke="#93b3f9" stroke-opacity="0.42" stroke-width="6"/>
+    <path d="M68 134 C104 134, 128 216, 152 272 C170 314, 198 318, 224 278 L250 320 C210 382, 150 384, 120 312 C94 250, 82 184, 68 134 Z" fill="url(#wolideWordGrad)"/>
+    <path d="M168 134 C204 134, 228 216, 254 272 C272 312, 300 318, 326 276 L354 316 C314 382, 252 384, 222 312 C196 250, 184 184, 168 134 Z" fill="url(#wolideWordGrad)"/>
+    <path d="M276 134 H444 L356 322 C338 358, 314 358, 300 322 L276 134 Z" fill="url(#wolideWordGrad)"/>
+  </g>
+  <text x="212" y="138" font-family="Inter, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="126" font-weight="800" letter-spacing="-3.5" fill="url(#wolideWordGrad)">Wolide</text>
+  <circle cx="662" cy="126" r="9" fill="#93b3f9"/>
+  <text x="686" y="131" font-family="Inter, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="28" font-weight="700" letter-spacing="3.5" fill="#4975f0">WOLINET AI</text>
+</svg>

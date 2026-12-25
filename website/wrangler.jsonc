@@ -1,0 +1,13 @@
+{
+  "name": "wolide-website",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "."
+  },
+  "routes": [
+    {
+      "pattern": "wolide.wolinet.com/*",
+      "zone_name": "wolinet.com"
+    }
+  ]
+}

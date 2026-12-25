@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="wolideBg" x1="0" y1="512" x2="512" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#080f1e"/>
+      <stop offset="50%" stop-color="#0e1a34"/>
+      <stop offset="100%" stop-color="#152952"/>
+    </linearGradient>
+    <linearGradient id="wolideGrad" x1="64" y1="390" x2="444" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1163ec"/>
+      <stop offset="52%" stop-color="#4975f0"/>
+      <stop offset="100%" stop-color="#93b3f9"/>
+    </linearGradient>
+    <radialGradient id="wolideGlow" cx="72%" cy="26%" r="46%">
+      <stop offset="0%" stop-color="#4975f0" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#4975f0" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="28" y="28" width="456" height="456" rx="115" fill="url(#wolideBg)"/>
+  <rect x="28" y="28" width="456" height="456" rx="115" fill="url(#wolideGlow)"/>
+  <rect x="28" y="28" width="456" height="456" rx="115" stroke="#93b3f9" stroke-opacity="0.4" stroke-width="5"/>
+  <path d="M68 134 C104 134, 128 216, 152 272 C170 314, 198 318, 224 278 L250 320 C210 382, 150 384, 120 312 C94 250, 82 184, 68 134 Z" fill="url(#wolideGrad)"/>
+  <path d="M168 134 C204 134, 228 216, 254 272 C272 312, 300 318, 326 276 L354 316 C314 382, 252 384, 222 312 C196 250, 184 184, 168 134 Z" fill="url(#wolideGrad)"/>
+  <path d="M276 134 H444 L356 322 C338 358, 314 358, 300 322 L276 134 Z" fill="url(#wolideGrad)"/>
+</svg>

@@ -1,0 +1,56 @@
+WOLINET TECHNOLOGY — WOLIDE LICENSE & TRADEMARK NOTICE
+Copyright (c) 2026 Wolinet Technology. All rights reserved.
+
+This notice applies to all Wolide-specific software, branding, visual assets,
+configurations, and distribution infrastructure maintained and released by
+Wolinet Technology in this repository.
+
+1. WOLIDE TRADEMARKS & BRAND ASSETS
+   The names "Wolide", "Wolinet", "Wolinet AI", "WolID", "Lango", "WolinetPesa",
+   and "Wolinex", as well as all logos, wordmarks, icons, favicons, gradients
+   (#1163ec / #4975f0 / #93b3f9), and visual brand assets located in:
+     - assets/branding/wolide/
+     - crates/zed/resources/app-icon*.png
+     - crates/zed/resources/Document.icns
+     - crates/zed/resources/windows/app-icon*.ico
+     - scripts/generate_wolide_brand_assets.py
+   are proprietary trademarks and copyrighted works of Wolinet Technology.
+   They may not be used, redistributed, or implied as endorsement for
+   third-party forks or derivative products without prior written permission
+   from Wolinet Technology.
+
+2. WOLINET INTEGRATIONS & RELEASE INFRASTRUCTURE
+   Wolinet-specific integration files — including WolID OIDC PKCE
+   authentication (id.wolinet.com), Lango gateway integration
+   (lango.wolinet.com), WolinetPesa billing links (wolinetpesa.wolinet.com),
+   architecture documentation (wolide-architecture.md), Cloudflare R2 release
+   scripts (scripts/publish-wolide-r2.sh), macOS packaging
+   (scripts/package-wolide-mac.sh), CI release workflows
+   (.github/workflows/wolide-release.yml), and release documentation
+   (WOLIDE_RELEASES.md) — are owned, maintained, and released by Wolinet
+   Technology.
+
+3. OPEN-SOURCE LICENSES
+   Open-source components in this repository are licensed under:
+     - GPL-3.0-or-later: see LICENSE-GPL
+     - Apache-2.0 (where marked): see LICENSE-APACHE
+   Nothing in this WOLINET_LICENSE restricts rights granted to you under
+   GPL-3.0-or-later or Apache-2.0 with respect to open-source code.
+
+4. GATEWAY & SERVICE TERMS
+   Use of hosted Wolinet Technology services — including WolID
+   (https://id.wolinet.com), Lango (https://lango.wolinet.com), WolinetPesa
+   (https://wolinetpesa.wolinet.com), virtual API keys, models, skills,
+   Wolinet Deep Search (WDS), and MCP servers — is subject to Wolinet
+   Technology's Terms of Service (legal/terms.md) and Privacy Policy
+   (legal/privacy-policy.md).
+
+5. NO WARRANTY
+   TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, WOLIDE AND ASSOCIATED
+   ASSETS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+
+6. CONTACT
+   Wolinet Technology — https://wolide.wolinet.com/ | https://dev.wolinet.com/
+   Email: support@wolinet.com

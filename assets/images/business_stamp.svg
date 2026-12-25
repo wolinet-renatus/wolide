@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <defs>
+    <linearGradient id="wolideStampGrad" x1="0" y1="240" x2="240" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1163ec"/>
+      <stop offset="50%" stop-color="#4975f0"/>
+      <stop offset="100%" stop-color="#93b3f9"/>
+    </linearGradient>
+  </defs>
+  <circle cx="120" cy="120" r="108" stroke="url(#wolideStampGrad)" stroke-width="5" stroke-dasharray="10 6"/>
+  <circle cx="120" cy="120" r="94" stroke="url(#wolideStampGrad)" stroke-width="2.5"/>
+  <rect x="28" y="92" width="184" height="56" rx="12" fill="#0b1220" stroke="url(#wolideStampGrad)" stroke-width="3"/>
+  <text x="120" y="128" text-anchor="middle" font-family="Inter, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="24" font-weight="800" letter-spacing="2" fill="url(#wolideStampGrad)">BUSINESS</text>
+  <text x="120" y="68" text-anchor="middle" font-family="Inter, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="14" font-weight="700" letter-spacing="3.5" fill="#4975f0">WOLIDE</text>
+  <text x="120" y="180" text-anchor="middle" font-family="Inter, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600" letter-spacing="3" fill="#93b3f9">WOLINET AI</text>
+</svg>

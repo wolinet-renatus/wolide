@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 140" fill="none">
+  <defs>
+    <linearGradient id="wolideLangoGrad" x1="0" y1="130" x2="720" y2="10" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1163ec"/>
+      <stop offset="50%" stop-color="#4975f0"/>
+      <stop offset="100%" stop-color="#93b3f9"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="704" height="124" rx="28" fill="#0b1220" stroke="#93b3f9" stroke-opacity="0.38" stroke-width="2"/>
+  <text x="52" y="88" font-family="Inter, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="60" font-weight="800" letter-spacing="-2" fill="url(#wolideLangoGrad)">Wolide</text>
+  <text x="282" y="84" font-family="Inter, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="40" font-weight="600" fill="#93b3f9">×</text>
+  <text x="334" y="88" font-family="Inter, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="60" font-weight="700" letter-spacing="-1.5" fill="#e2e8f0">Lango</text>
+  <text x="534" y="80" font-family="Inter, SF Pro Display, Segoe UI, system-ui, sans-serif" font-size="22" font-weight="700" letter-spacing="2.2" fill="#4975f0">WOLINET AI</text>
+</svg>

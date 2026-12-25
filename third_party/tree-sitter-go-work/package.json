@@ -1,0 +1,58 @@
+{
+  "name": "tree-sitter-go-work",
+  "version": "0.1.0",
+  "description": "A tree-sitter grammar for go.work files",
+  "main": "bindings/node",
+  "types": "bindings/node",
+  "scripts": {
+    "install": "node-gyp-build",
+    "prestart": "tree-sitter build --wasm",
+    "start": "tree-sitter playground",
+    "test": "node --test bindings/node/*_test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/omertuc/tree-sitter-go-work.git"
+  },
+  "keywords": [
+    "tree-sitter",
+    "go"
+  ],
+  "files": [
+    "grammar.js",
+    "binding.gyp",
+    "prebuilds/**",
+    "bindings/node/*",
+    "queries/*",
+    "src/**",
+    "*.wasm"
+  ],
+  "author": "Omer Tuchfeld <omer@tuchfeld.dev>",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/omertuc/tree-sitter-go-work/issues"
+  },
+  "homepage": "https://github.com/omertuc/tree-sitter-go-work#readme",
+  "dependencies": {
+    "node-addon-api": "^8.0.0",
+    "node-gyp-build": "^4.8.1"
+  },
+  "peerDependencies": {
+    "tree-sitter": "^0.21.1"
+  },
+  "peerDependenciesMeta": {
+    "tree_sitter": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "^0.19.4",
+    "prebuildify": "^6.0.1"
+  },
+  "tree-sitter": [
+    {
+      "scope": "source.gowork",
+      "injection-regex": "^gowork$"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "base_keymap": "VSCode",
+  "ui_font_size": 16,
+  "buffer_font_size": 15,
+  "cursor_blink": false,
+  "theme": {
+    "mode": "system",
+    "light": "One Light",
+    "dark": "One Dark"
+  },
+  "project_panel": {
+    "dock": "left"
+  },
+  "agent": {
+    "enabled": true,
+    "dock": "right"
+  },
+  "terminal": {
+    "dock": "bottom"
+  }
+}
