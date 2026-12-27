@@ -6,7 +6,7 @@ use fs::Fs;
 use gpui::{Action, Animation, AnimationExt, App, Entity, IntoElement, pulsating_between};
 use language_model::{LanguageModelProviderId, LanguageModelRegistry};
 use project::project_settings::ProjectSettings;
-use settings::{BaseKeymap, Settings, SettingsStore, update_settings_file};
+use settings::{BaseKeymap, Settings, update_settings_file};
 use theme::{Appearance, SystemAppearance, ThemeRegistry};
 use theme_settings::{ThemeAppearanceMode, ThemeName, ThemeSelection, ThemeSettings};
 use ui::{
@@ -536,7 +536,7 @@ pub(crate) fn trigger_wolid_sign_in(cx: &mut App) {
         .read(cx)
         .provider(&LanguageModelProviderId::new("wolinet"))
     {
-        provider.authenticate(cx).detach_and_log_err(cx);
+        provider.authenticate(cx).detach();
     } else {
         cx.open_url("https://id.wolinet.com");
     }

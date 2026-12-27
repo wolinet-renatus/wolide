@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use ::settings::SettingsStore;
-use client::{Client, UserStore};
+use client::{Client, SignIn, SignOut, UserStore};
 use credentials_provider::CredentialsProvider;
 use gpui::{App, Context, Entity};
-use language_model::LanguageModelRegistry;
+use language_model::{LanguageModelProviderId, LanguageModelRegistry};
 
 pub mod provider;
 mod settings;
@@ -24,6 +24,24 @@ pub fn init(user_store: Entity<UserStore>, client: Arc<Client>, cx: &mut App) {
             credentials_provider.clone(),
             cx,
         );
+    });
+
+    cx.on_action(|_: &SignIn, cx| {
+        if let Some(provider) = LanguageModelRegistry::global(cx)
+            .read(cx)
+            .provider(&LanguageModelProviderId::new("wolinet"))
+        {
+            provider.authenticate(cx).detach();
+        }
+    });
+
+    cx.on_action(|_: &SignOut, cx| {
+        if let Some(provider) = LanguageModelRegistry::global(cx)
+            .read(cx)
+            .provider(&LanguageModelProviderId::new("wolinet"))
+        {
+            provider.set_api_key(None, cx).detach();
+        }
     });
 }
 

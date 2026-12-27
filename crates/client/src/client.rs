@@ -162,16 +162,9 @@ impl Settings for ProxySettings {
 
 pub fn init(client: &Arc<Client>, cx: &mut App) {
     let client = Arc::downgrade(client);
+    // Sovereign Wolide routes `client::SignIn` to WolID OIDC PKCE in
+    // `language_models::init`; do not invoke legacy Zed Cloud `/native_app_signin`.
     cx.on_action({
-        let client = client.clone();
-        move |_: &SignIn, cx| {
-            if let Some(client) = client.upgrade() {
-                cx.spawn(async move |cx| client.sign_in_with_optional_connect(true, cx).await)
-                    .detach_and_log_err(cx);
-            }
-        }
-    })
-    .on_action({
         let client = client.clone();
         move |_: &SignOut, cx| {
             if let Some(client) = client.upgrade() {

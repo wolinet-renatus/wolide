@@ -33,6 +33,8 @@ pub const WOLID_AUTHORIZE_URL: &str = "https://id.wolinet.com/oauth/v2/authorize
 pub const WOLID_TOKEN_URL: &str = "https://id.wolinet.com/oauth/v2/token";
 pub const WOLID_USERINFO_URL: &str = "https://id.wolinet.com/oidc/v1/userinfo";
 pub const WOLID_CLIENT_ID: &str = "405277968252921729";
+pub const WOLID_BRIDGE_REDIRECT_URI: &str = "https://wolide.wolinet.com/auth/callback";
+pub const WOLID_BRIDGE_EXCHANGE_URL: &str = "https://wolide.wolinet.com/api/wolid/exchange";
 
 pub const WOLINETPESA_URL: &str = "https://wolinetpesa.wolinet.com";
 pub const WOLINEX_URL: &str = "https://wolinex.wolinet.com";
@@ -169,66 +171,124 @@ struct WolidUserinfoResponse {
     preferred_username: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct BridgeExchangeResponse {
+    access_token: String,
+    #[serde(default)]
+    userinfo: Option<WolidUserinfoResponse>,
+}
+
 async fn exchange_wolid_code(
     http_client: &dyn HttpClient,
     redirect_uri: &str,
     code: &str,
     code_verifier: &str,
 ) -> Result<(String, WolidSession)> {
-    let form_body = serde_urlencoded::to_string([
-        ("grant_type", "authorization_code"),
-        ("client_id", WOLID_CLIENT_ID),
-        ("code", code),
-        ("redirect_uri", redirect_uri),
-        ("code_verifier", code_verifier),
-    ])?;
+    // 1. If a local runtime `WOLID_CLIENT_SECRET` env var is provided (never committed
+    //    to Git), exchange directly against `id.wolinet.com`.
+    // 2. Otherwise, when using the hosted `wolide.wolinet.com/auth/callback` bridge,
+    //    delegate the token exchange to `https://wolide.wolinet.com/api/wolid/exchange`
+    //    where the client secret lives securely as a Cloudflare Worker secret.
+    // 3. Fallback to direct public PKCE exchange against `id.wolinet.com`.
+    let local_secret = std::env::var("WOLID_CLIENT_SECRET")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
 
-    let token_request = Request::builder()
-        .method(Method::POST)
-        .uri(WOLID_TOKEN_URL)
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(AsyncBody::from(form_body))?;
+    let (access_token, preloaded_userinfo) = if local_secret.is_none()
+        && redirect_uri == WOLID_BRIDGE_REDIRECT_URI
+    {
+        let payload = serde_json::json!({
+            "code": code,
+            "code_verifier": code_verifier,
+            "redirect_uri": redirect_uri,
+        });
+        let bridge_req = Request::builder()
+            .method(Method::POST)
+            .uri(WOLID_BRIDGE_EXCHANGE_URL)
+            .header("Content-Type", "application/json")
+            .body(AsyncBody::from(payload.to_string()))?;
+        let mut bridge_resp = http_client
+            .send(bridge_req)
+            .await
+            .context("failed to contact wolide.wolinet.com/api/wolid/exchange")?;
+        let bridge_status = bridge_resp.status();
+        let mut bridge_body = String::new();
+        bridge_resp.body_mut().read_to_string(&mut bridge_body).await?;
+        if bridge_status.is_success() {
+            let parsed: BridgeExchangeResponse = serde_json::from_str(&bridge_body)
+                .context("failed to parse Wolide auth bridge response")?;
+            (parsed.access_token, parsed.userinfo)
+        } else {
+            return Err(anyhow!(
+                "Wolide auth bridge failed (HTTP {bridge_status}): {bridge_body}. Deploy website/ to wolide.wolinet.com with WOLID_CLIENT_SECRET configured."
+            ));
+        }
+    } else {
+        let mut form_pairs: Vec<(&str, &str)> = vec![
+            ("grant_type", "authorization_code"),
+            ("client_id", WOLID_CLIENT_ID),
+            ("code", code),
+            ("redirect_uri", redirect_uri),
+            ("code_verifier", code_verifier),
+        ];
+        if let Some(secret) = local_secret.as_deref() {
+            form_pairs.push(("client_secret", secret));
+        }
+        let form_body = serde_urlencoded::to_string(&form_pairs)?;
 
-    let mut token_resp = http_client
-        .send(token_request)
-        .await
-        .context("failed to contact id.wolinet.com token endpoint")?;
-    let token_status = token_resp.status();
-    let mut token_body = String::new();
-    token_resp.body_mut().read_to_string(&mut token_body).await?;
-    if !token_status.is_success() {
-        return Err(anyhow!(
-            "WolID token exchange failed (HTTP {token_status}): {token_body}"
-        ));
-    }
+        let token_request = Request::builder()
+            .method(Method::POST)
+            .uri(WOLID_TOKEN_URL)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(AsyncBody::from(form_body))?;
 
-    let tokens: WolidTokenResponse =
-        serde_json::from_str(&token_body).context("failed to parse WolID token response")?;
+        let mut token_resp = http_client
+            .send(token_request)
+            .await
+            .context("failed to contact id.wolinet.com token endpoint")?;
+        let token_status = token_resp.status();
+        let mut token_body = String::new();
+        token_resp.body_mut().read_to_string(&mut token_body).await?;
+        if !token_status.is_success() {
+            return Err(anyhow!(
+                "WolID token exchange failed (HTTP {token_status}): {token_body}"
+            ));
+        }
 
-    let userinfo_request = Request::builder()
-        .method(Method::GET)
-        .uri(WOLID_USERINFO_URL)
-        .header("Authorization", format!("Bearer {}", tokens.access_token))
-        .body(AsyncBody::default())?;
+        let tokens: WolidTokenResponse =
+            serde_json::from_str(&token_body).context("failed to parse WolID token response")?;
+        (tokens.access_token, None)
+    };
 
-    let mut userinfo_resp = http_client
-        .send(userinfo_request)
-        .await
-        .context("failed to contact id.wolinet.com userinfo endpoint")?;
-    let userinfo_status = userinfo_resp.status();
-    let mut userinfo_body = String::new();
-    userinfo_resp
-        .body_mut()
-        .read_to_string(&mut userinfo_body)
-        .await?;
-    if !userinfo_status.is_success() {
-        return Err(anyhow!(
-            "WolID userinfo failed (HTTP {userinfo_status}): {userinfo_body}"
-        ));
-    }
+    let info = if let Some(info) = preloaded_userinfo {
+        info
+    } else {
+        let userinfo_request = Request::builder()
+            .method(Method::GET)
+            .uri(WOLID_USERINFO_URL)
+            .header("Authorization", format!("Bearer {}", access_token))
+            .body(AsyncBody::default())?;
 
-    let info: WolidUserinfoResponse =
-        serde_json::from_str(&userinfo_body).context("failed to parse WolID userinfo")?;
+        let mut userinfo_resp = http_client
+            .send(userinfo_request)
+            .await
+            .context("failed to contact id.wolinet.com userinfo endpoint")?;
+        let userinfo_status = userinfo_resp.status();
+        let mut userinfo_body = String::new();
+        userinfo_resp
+            .body_mut()
+            .read_to_string(&mut userinfo_body)
+            .await?;
+        if !userinfo_status.is_success() {
+            return Err(anyhow!(
+                "WolID userinfo failed (HTTP {userinfo_status}): {userinfo_body}"
+            ));
+        }
+
+        serde_json::from_str(&userinfo_body).context("failed to parse WolID userinfo")?
+    };
+
     let wuid = info
         .wusr_id
         .filter(|id| !id.is_empty())
@@ -236,7 +296,7 @@ async fn exchange_wolid_code(
     let display_name = info.name.or(info.preferred_username);
 
     Ok((
-        tokens.access_token,
+        access_token,
         WolidSession {
             sub: info.sub,
             wuid,
@@ -391,10 +451,23 @@ impl State {
         );
 
         cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| this.restart_fetch_models_task(cx))
-                .log_err();
-            result
+            let _ = task.await;
+            let mut is_authed = false;
+            this.update(cx, |this, cx| {
+                is_authed = this.is_authenticated();
+                if is_authed {
+                    this.restart_fetch_models_task(cx);
+                } else {
+                    log::info!("WolID credentials not found in keychain; launching PKCE login");
+                    this.start_wolid_pkce_login(cx);
+                }
+            })
+            .log_err();
+            if is_authed {
+                Ok(())
+            } else {
+                Err(AuthenticateError::CredentialsNotFound)
+            }
         })
     }
 
@@ -436,11 +509,24 @@ impl State {
             }
         };
 
-        let redirect_uri = format!("http://127.0.0.1:{port}/auth/callback");
+        let (redirect_uri, state) = match std::env::var("WOLID_REDIRECT_URI").ok().as_deref() {
+            Some("loopback") => (
+                format!("http://127.0.0.1:{port}/auth/callback"),
+                pkce.state.clone(),
+            ),
+            Some(custom) if !custom.trim().is_empty() => (
+                custom.trim().to_string(),
+                format!("desktop:{port}:{}", pkce.state),
+            ),
+            _ => (
+                WOLID_BRIDGE_REDIRECT_URI.to_string(),
+                format!("desktop:{port}:{}", pkce.state),
+            ),
+        };
         let auth_url = match build_wolid_authorize_url(
             &redirect_uri,
             &pkce.code_challenge,
-            &pkce.state,
+            &state,
         ) {
             Ok(url) => url,
             Err(error) => {
@@ -451,9 +537,12 @@ impl State {
             }
         };
 
+        log::info!(
+            "Opening WolID PKCE authorize URL (redirect_uri={redirect_uri}, local_port={port})"
+        );
         cx.open_url(&auth_url);
 
-        let expected_state = pkce.state.clone();
+        let expected_state = state;
         let code_rx = cx.background_spawn(async move {
             let _ = listener.set_nonblocking(false);
             let deadline = std::time::Instant::now() + Duration::from_secs(300);
@@ -570,17 +659,38 @@ impl WolinetLanguageModelProvider {
         credentials_provider: Arc<dyn CredentialsProvider>,
         cx: &mut App,
     ) -> Self {
-        let state = cx.new(|_cx| State {
-            api_key_state: ApiKeyState::new(LANGO_API_URL.into(), API_KEY_ENV_VAR.clone()),
-            credentials_provider,
-            http_client: http_client.clone(),
-            available_models: Vec::new(),
-            fetch_models_task: None,
-            last_fetch_models_error: None,
-            wolid_session: None,
-            wolid_login_task: None,
-            wolid_login_in_progress: false,
-            wolid_login_error: None,
+        let state = cx.new(|cx| {
+            let mut state = State {
+                api_key_state: ApiKeyState::new(LANGO_API_URL.into(), API_KEY_ENV_VAR.clone()),
+                credentials_provider: credentials_provider.clone(),
+                http_client: http_client.clone(),
+                available_models: Vec::new(),
+                fetch_models_task: None,
+                last_fetch_models_error: None,
+                wolid_session: None,
+                wolid_login_task: None,
+                wolid_login_in_progress: false,
+                wolid_login_error: None,
+            };
+            // Silently restore any existing WolID/Lango credential from OS keychain
+            // on startup so returning users unlock immediately without re-logging in.
+            let load_task = state.api_key_state.load_if_needed(
+                LANGO_API_URL.into(),
+                |this: &mut State| &mut this.api_key_state,
+                credentials_provider,
+                cx,
+            );
+            cx.spawn(async move |this, cx| {
+                let _ = load_task.await;
+                this.update(cx, |this, cx| {
+                    if this.is_authenticated() {
+                        this.restart_fetch_models_task(cx);
+                    }
+                })
+                .log_err();
+            })
+            .detach();
+            state
         });
 
         Self {

@@ -1926,6 +1926,30 @@ pub(crate) async fn restore_or_create_workspace(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let kvp = cx.update(|cx| KeyValueStore::global(cx));
+    let terms_accepted = matches!(
+        kvp.read_kvp(onboarding::TERMS_ACCEPTED_KEY),
+        Ok(Some(v)) if v == "true"
+    );
+    let has_env_key = std::env::var("WOLINET_API_KEY")
+        .ok()
+        .is_some_and(|v| !v.trim().is_empty());
+    let has_keychain_key = has_env_key
+        || app_state
+            .client
+            .credentials_provider()
+            .read_credentials(language_models::provider::wolinet::LANGO_API_URL, cx)
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+
+    // Google Antigravity-style launcher gate: require Terms acceptance and
+    // WolID authentication before restoring or opening any workspace.
+    if !terms_accepted || !has_keychain_key {
+        cx.update(|cx| show_onboarding_view(app_state, cx)).await?;
+        return Ok(());
+    }
+
     if let Some(multi_workspaces) = restorable_workspaces(cx, &app_state).await {
         let mut error_count = 0;
         for multi_workspace in multi_workspaces {

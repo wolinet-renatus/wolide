@@ -128,33 +128,20 @@ async function handleWolidCallbackIfPresent() {
   }
 
   try {
-    const body = new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: WOLID_CONFIG.clientId,
-      code,
-      redirect_uri: WOLID_CONFIG.redirectUri,
-      code_verifier: verifier,
-    });
-
-    const tokenRes = await fetch(WOLID_CONFIG.tokenEndpoint, {
+    const tokenRes = await fetch("/api/wolid/exchange", {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code,
+        code_verifier: verifier,
+        redirect_uri: WOLID_CONFIG.redirectUri,
+      }),
     });
     if (!tokenRes.ok) {
       throw new Error(`Token exchange failed: HTTP ${tokenRes.status}`);
     }
     const tokens = await tokenRes.json();
-
-    let profile = {};
-    if (tokens.access_token) {
-      const userRes = await fetch(WOLID_CONFIG.userinfoEndpoint, {
-        headers: { Authorization: `Bearer ${tokens.access_token}` },
-      });
-      if (userRes.ok) {
-        profile = await userRes.json();
-      }
-    }
+    const profile = tokens.userinfo || {};
 
     const session = {
       accessToken: tokens.access_token,

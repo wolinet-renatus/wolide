@@ -402,26 +402,7 @@ impl Render for TitleBar {
                 .child(self.render_call_controls(window, cx))
                 .children(self.render_connection_status(status, cx))
                 .child(self.update_version.clone())
-                .when(
-                    user.is_none()
-                        && is_signed_out_or_auth_error
-                        && TitleBarSettings::get_global(cx).show_sign_in,
-                    |this| this.child(self.render_sign_in_button(cx)),
-                )
-                .when(is_signing_in, |this| {
-                    this.child(
-                        Label::new("Signing in…")
-                            .size(LabelSize::Small)
-                            .color(Color::Muted)
-                            .with_animation(
-                                "signing-in",
-                                Animation::new(Duration::from_secs(2))
-                                    .repeat()
-                                    .with_easing(pulsating_between(0.4, 0.8)),
-                                |label, delta| label.alpha(delta),
-                            ),
-                    )
-                })
+                .child(self.render_sign_in_button(cx))
                 .when(TitleBarSettings::get_global(cx).show_user_menu, |this| {
                     this.child(self.render_user_menu_button(cx))
                 })
@@ -512,6 +493,9 @@ impl TitleBar {
             }),
         );
         subscriptions.push(cx.observe(&user_store, |_a, _, cx| cx.notify()));
+        if let Some(lm_registry) = language_model::LanguageModelRegistry::try_global(cx) {
+            subscriptions.push(cx.observe(&lm_registry, |_, _, cx| cx.notify()));
+        }
         if let Some(workspace_entity) = workspace.weak_handle().upgrade() {
             subscriptions.push(cx.subscribe(
                 &workspace_entity,
@@ -1220,12 +1204,26 @@ impl TitleBar {
         Button::new(
             "sign_in",
             if is_authenticated {
-                "WolID"
+                "WolID Connected"
             } else {
                 "Sign in with WolID"
             },
         )
+        .style(if is_authenticated {
+            ButtonStyle::Subtle
+        } else {
+            ButtonStyle::Tinted(TintColor::Accent)
+        })
         .label_size(LabelSize::Small)
+        .start_icon(if is_authenticated {
+            Icon::new(IconName::Check)
+                .size(IconSize::XSmall)
+                .color(Color::Success)
+        } else {
+            Icon::new(IconName::ZedAgent)
+                .size(IconSize::XSmall)
+                .color(Color::Accent)
+        })
         .tab_index(0isize)
         .on_click(move |_, _window, cx| {
             if let Some(provider) = language_model::LanguageModelRegistry::global(cx)
@@ -1235,7 +1233,7 @@ impl TitleBar {
                 if provider.is_authenticated(cx) {
                     cx.open_url("https://id.wolinet.com");
                 } else {
-                    provider.authenticate(cx).detach_and_log_err(cx);
+                    provider.authenticate(cx).detach();
                 }
             } else {
                 cx.open_url("https://id.wolinet.com");
