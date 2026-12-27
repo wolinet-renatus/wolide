@@ -175,7 +175,7 @@ pub enum ResourcePermission {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, MergeFrom)]
 #[serde(rename_all = "snake_case")]
 pub enum ResourceManagement {
-    /// Zed may check for, install, and update its managed binaries.
+    /// Wolide may check for, install, and update its managed binaries.
     Automatic,
     /// Ask before each management attempt, including network checks.
     Ask,
@@ -385,10 +385,10 @@ pub struct SettingsContent {
     pub auto_update: Option<bool>,
 
     /// This base keymap settings adjusts the default keybindings in Wolide to be similar
-    /// to other common code editors. By default, Zed uses its own keymap, which
-    /// corresponds to the "Zed" setting.
+    /// to other common code editors. By default, Wolide uses its own keymap, which
+    /// corresponds to the "Wolide" setting.
     ///
-    /// Default: Zed
+    /// Default: Wolide
     pub base_keymap: Option<BaseKeymapContent>,
 
     /// Configuration for the collab panel visual settings.
@@ -457,19 +457,19 @@ pub struct SettingsContent {
     /// Default: off
     pub reduce_motion: Option<ReduceMotionMode>,
 
-    /// The URL of the Zed server to connect to.
+    /// The URL of the Wolide server to connect to.
     pub server_url: Option<String>,
 
     /// The URL used as the key for credential storage.
     ///
     /// When set, credentials are stored under this URL instead of `server_url`.
-    /// This allows running multiple Zed instances side by side without them
+    /// This allows running multiple Wolide instances side by side without them
     /// overwriting each other's keychain entries.
     pub credentials_url: Option<String>,
 
     /// Configuration for session-related features
     pub session: Option<SessionSettingsContent>,
-    /// Control what info is collected by Zed.
+    /// Control what info is collected by Wolide.
     pub telemetry: Option<TelemetrySettingsContent>,
 
     /// Configuration of the terminal in Wolide.
@@ -507,7 +507,7 @@ pub struct SettingsContent {
 }
 
 /// Configuration for developer-oriented instrumentation tools that collect
-/// diagnostic data about a running Zed instance.
+/// diagnostic data about a running Wolide instance.
 #[with_fallible_options]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema, MergeFrom)]
 pub struct InstrumentationSettingsContent {
@@ -647,7 +647,7 @@ pub enum ProfileBase {
     /// Apply profile settings on top of the user's current settings.
     #[default]
     User,
-    /// Apply profile settings on top of Zed's default settings, ignoring user customizations.
+    /// Apply profile settings on top of Wolide's default settings, ignoring user customizations.
     Default,
 }
 
@@ -658,7 +658,7 @@ pub struct SettingsProfile {
     /// What base settings to start from before applying this profile's overrides.
     ///
     /// - `user`: Apply on top of user's settings (default)
-    /// - `default`: Apply on top of Zed's default settings, ignoring user customizations
+    /// - `default`: Apply on top of Wolide's default settings, ignoring user customizations
     #[serde(default)]
     pub base: ProfileBase,
 
@@ -689,7 +689,7 @@ pub struct ExtensionsSettingsContent {
 
 /// Base key bindings scheme. Base keymaps can be overridden with user keymaps.
 ///
-/// Default: Zed
+/// Default: Wolide
 #[derive(
     Copy,
     Clone,
@@ -705,6 +705,7 @@ pub struct ExtensionsSettingsContent {
 )]
 pub enum BaseKeymapContent {
     #[default]
+    #[serde(alias = "Wolide")]
     Zed,
     VSCode,
     JetBrains,
@@ -718,7 +719,7 @@ pub enum BaseKeymapContent {
 
 impl strum::VariantNames for BaseKeymapContent {
     const VARIANTS: &'static [&'static str] = &[
-        "Zed",
+        "Wolide",
         "VSCode",
         "JetBrains",
         "Sublime Text",
@@ -774,7 +775,7 @@ impl From<Option<String>> for AudioOutputDeviceName {
     }
 }
 
-/// Control what info is collected by Zed.
+/// Control what info is collected by Wolide.
 #[with_fallible_options]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Debug, MergeFrom)]
 pub struct TelemetrySettingsContent {
@@ -782,7 +783,7 @@ pub struct TelemetrySettingsContent {
     ///
     /// Default: true
     pub diagnostics: Option<bool>,
-    /// Send anonymized usage data like what languages you're using Zed with.
+    /// Send anonymized usage data like what languages you're using Wolide with.
     ///
     /// Default: true
     pub metrics: Option<bool>,
@@ -810,7 +811,7 @@ pub struct DebuggerSettingsContent {
     ///
     /// Default: line
     pub stepping_granularity: Option<SteppingGranularity>,
-    /// Whether the breakpoints should be reused across Zed sessions.
+    /// Whether the breakpoints should be reused across Wolide sessions.
     ///
     /// Default: true
     pub save_breakpoints: Option<bool>,
@@ -822,7 +823,7 @@ pub struct DebuggerSettingsContent {
     ///
     /// Default: 2000ms
     pub timeout: Option<u64>,
-    /// Whether to log messages between active debug adapters and Zed
+    /// Whether to log messages between active debug adapters and Wolide
     ///
     /// Default: true
     pub log_dap_communications: Option<bool>,
@@ -1174,7 +1175,7 @@ pub struct FileFinderSettingsContent {
     /// Default: true
     pub skip_focus_for_active_in_search: Option<bool>,
     /// Whether to use gitignored files when searching.
-    /// Only the file Zed had indexed will be used, not necessary all the gitignored files.
+    /// Only the file Wolide had indexed will be used, not necessary all the gitignored files.
     ///
     /// Default: Smart
     pub include_ignored: Option<IncludeIgnoredContent>,
@@ -1207,7 +1208,7 @@ pub struct FileFinderSettingsContent {
 pub enum IncludeIgnoredContent {
     /// Use all gitignored files
     All,
-    /// Use only the files Zed had indexed
+    /// Use only the files Wolide had indexed
     Indexed,
     /// Be smart and search for ignored when called from a gitignored worktree
     #[default]
@@ -1595,7 +1596,7 @@ pub struct RemoteSettingsContent {
     pub use_podman: Option<bool>,
     /// Whether to build dev container images with BuildKit.
     ///
-    /// When unset, Zed auto-detects BuildKit by probing for the `buildx` CLI
+    /// When unset, Wolide auto-detects BuildKit by probing for the `buildx` CLI
     /// plugin. Set to `false` to force the classic Docker builder, which is
     /// required for Docker-compatible engines that lack an integrated BuildKit
     /// (e.g. Apple Container via a Docker-API bridge), where BuildKit builds
@@ -1630,8 +1631,8 @@ pub struct SshConnection {
     pub projects: collections::BTreeSet<RemoteProject>,
     /// Name to use for this server in UI.
     pub nickname: Option<String>,
-    // By default Zed will download the binary to the host directly.
-    // If this is set to true, Zed will download the binary to your local machine,
+    // By default Wolide will download the binary to the host directly.
+    // If this is set to true, Wolide will download the binary to your local machine,
     // and then upload it over the SSH connection. Useful if your SSH server has
     // limited outbound internet access.
     pub upload_binary_over_ssh: Option<bool>,

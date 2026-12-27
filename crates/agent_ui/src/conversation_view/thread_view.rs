@@ -5871,12 +5871,6 @@ impl ThreadView {
                     .bg(surface_bg)
                     .border_1()
                     .border_color(border_color)
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(|this, _, window, cx| {
-                            this.message_editor.focus_handle(cx).focus(window, cx);
-                        }),
-                    )
                     .flex_shrink_1()
                     .flex_grow_0()
                     .justify_between()
@@ -5885,10 +5879,16 @@ impl ThreadView {
                         v_flex()
                             .relative()
                             .w_full()
-                            .min_h(px(48.))
+                            .min_h(px(64.))
                             .when(editor_expanded, |this| this.flex_1())
                             .pt_1()
                             .pr_2p5()
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    this.message_editor.focus_handle(cx).focus(window, cx);
+                                }),
+                            )
                             .capture_action(
                                 cx.listener(Self::handle_message_editor_toggle_soft_wrap),
                             )
@@ -9065,23 +9065,18 @@ impl ThreadView {
 
     pub(crate) fn sync_editor_mode(&mut self, cx: &mut Context<Self>) {
         let has_messages = self.has_visible_conversation(cx);
-        let v2_empty_state = !has_messages;
 
         if !has_messages {
             self.editor_expanded = false;
         }
 
+        // Always use AutoHeight for the bottom-docked composer card (including empty threads)
+        // so EditorElement measures its natural multi-line height instead of collapsing in Full mode.
         let mode = if self.editor_expanded {
             EditorMode::Full {
                 scale_ui_elements_with_buffer_font_size: false,
                 show_active_line_background: false,
                 sizing_behavior: SizingBehavior::ExcludeOverscrollMargin,
-            }
-        } else if v2_empty_state {
-            EditorMode::Full {
-                scale_ui_elements_with_buffer_font_size: false,
-                show_active_line_background: false,
-                sizing_behavior: SizingBehavior::Default,
             }
         } else {
             EditorMode::AutoHeight {

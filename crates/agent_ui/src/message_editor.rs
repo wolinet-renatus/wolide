@@ -2164,6 +2164,7 @@ impl Focusable for MessageEditor {
 
 impl Render for MessageEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_full_mode = matches!(self.editor.read(cx).mode(), EditorMode::Full { .. });
         div()
             .key_context("MessageEditor")
             .on_action(cx.listener(Self::chat))
@@ -2174,7 +2175,8 @@ impl Render for MessageEditor {
             .capture_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::paste_raw))
             .capture_action(cx.listener(Self::paste))
-            .flex_1()
+            .w_full()
+            .when(is_full_mode, |this| this.flex_1())
             .child({
                 let settings = ThemeSettings::get_global(cx);
 

@@ -1,3 +1,4 @@
+// @ts-nocheck
 /// <reference path="utilities.ts"/>
 /// <reference path="scanner.ts"/>
 
