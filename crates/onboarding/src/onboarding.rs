@@ -432,7 +432,7 @@ impl Onboarding {
 
         v_flex()
             .w_full()
-            .max_w(rems_from_px(560.0))
+            .max_w(rems_from_px(560.0_f32))
             .mx_auto()
             .mt_8()
             .p_8()
@@ -557,7 +557,7 @@ impl Onboarding {
 
         v_flex()
             .w_full()
-            .max_w(rems_from_px(560.0))
+            .max_w(rems_from_px(560.0_f32))
             .mx_auto()
             .mt_8()
             .p_8()

@@ -493,9 +493,8 @@ impl TitleBar {
             }),
         );
         subscriptions.push(cx.observe(&user_store, |_a, _, cx| cx.notify()));
-        if let Some(lm_registry) = language_model::LanguageModelRegistry::try_global(cx) {
-            subscriptions.push(cx.observe(&lm_registry, |_, _, cx| cx.notify()));
-        }
+        let lm_registry = language_model::LanguageModelRegistry::global(cx);
+        subscriptions.push(cx.observe(&lm_registry, |_, _, cx| cx.notify()));
         if let Some(workspace_entity) = workspace.weak_handle().upgrade() {
             subscriptions.push(cx.subscribe(
                 &workspace_entity,
