@@ -55,8 +55,6 @@ pub const LANGO_EMBEDDINGS_URL: &str = "https://lango.wolinet.com/v1/embeddings"
 pub const LANGO_FILES_URL: &str = "https://lango.wolinet.com/v1/files";
 pub const LANGO_DAILY_ACTIVITY_URL: &str = "https://lango.wolinet.com/user/daily/activity";
 
-pub const DEFAULT_MODEL_ID: &str = "Wolinet Pro Tier";
-pub const DEFAULT_FAST_MODEL_ID: &str = "Wolinet Pro Tier";
 const DEFAULT_MAX_CONTEXT_TOKENS: u64 = 200_000;
 const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 16_384;
 
@@ -550,29 +548,9 @@ fn normalize_lango_models(entries: Vec<ModelEntry>) -> Vec<WolinetModelDescripto
         models.push(descriptor);
     }
 
-    models.sort_by(|a, b| {
-        let rank = |m: &WolinetModelDescriptor| -> u8 {
-            if m.id.eq_ignore_ascii_case(DEFAULT_MODEL_ID) {
-                0
-            } else if m.id.eq_ignore_ascii_case("Wolinet Max")
-                || m.id.eq_ignore_ascii_case("Wolinex Max")
-            {
-                1
-            } else if m.id.eq_ignore_ascii_case(DEFAULT_FAST_MODEL_ID)
-                || m.id.eq_ignore_ascii_case("Wolinet Coder")
-                || m.id.eq_ignore_ascii_case("Wolinex Coder")
-            {
-                2
-            } else if !m.is_agent {
-                3
-            } else {
-                4
-            }
-        };
-        rank(a)
-            .cmp(&rank(b))
-            .then_with(|| a.display_name.to_ascii_lowercase().cmp(&b.display_name.to_ascii_lowercase()))
-    });
+    // Keep Lango's dynamic backend ordering intact, grouping standard chat models
+    // ahead of autonomous agent entries without hardcoding any model names.
+    models.sort_by_key(|m| if m.is_agent { 1u8 } else { 0u8 });
 
     models
 }
@@ -1070,7 +1048,7 @@ impl LanguageModelProvider for WolinetLanguageModelProvider {
         let models = &self.state.read(cx).available_models;
         models
             .iter()
-            .find(|model| model.id == DEFAULT_MODEL_ID)
+            .find(|model| !model.is_agent)
             .or_else(|| models.first())
             .map(|model| self.language_model(model))
     }
@@ -1079,7 +1057,7 @@ impl LanguageModelProvider for WolinetLanguageModelProvider {
         let models = &self.state.read(cx).available_models;
         models
             .iter()
-            .find(|model| model.id == DEFAULT_FAST_MODEL_ID)
+            .find(|model| !model.is_agent)
             .or_else(|| models.first())
             .map(|model| self.language_model(model))
     }
