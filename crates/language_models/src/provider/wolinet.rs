@@ -173,9 +173,13 @@ struct WolidUserinfoResponse {
 
 #[derive(Deserialize)]
 struct BridgeExchangeResponse {
-    access_token: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    access_token: Option<String>,
     #[serde(default)]
     lango_api_key: Option<String>,
+    #[serde(default)]
+    lango_provision_error: Option<String>,
     #[serde(default)]
     userinfo: Option<WolidUserinfoResponse>,
 }
@@ -220,10 +224,20 @@ async fn exchange_wolid_code(
         if bridge_status.is_success() {
             let parsed: BridgeExchangeResponse = serde_json::from_str(&bridge_body)
                 .context("failed to parse Wolide auth bridge response")?;
-            let api_key = parsed
-                .lango_api_key
-                .filter(|k| !k.trim().is_empty())
-                .unwrap_or(parsed.access_token);
+            if let Some(err) = parsed.lango_provision_error.as_deref() {
+                log::warn!("Wolide auth bridge Lango provisioning error: {err}");
+            }
+            let api_key = match parsed.lango_api_key.filter(|k| !k.trim().is_empty()) {
+                Some(key) => key,
+                None => {
+                    let detail = parsed
+                        .lango_provision_error
+                        .unwrap_or_else(|| "no Lango API key returned by auth bridge".to_string());
+                    return Err(anyhow!(
+                        "WolID sign-in succeeded, but Lango API key provisioning failed: {detail}"
+                    ));
+                }
+            };
             (api_key, parsed.userinfo)
         } else {
             return Err(anyhow!(
@@ -441,8 +455,11 @@ impl State {
 
         cx.spawn(async move |this, cx| {
             task.await?;
-            this.update(cx, |this, cx| this.restart_fetch_models_task(cx))
-                .log_err();
+            this.update(cx, |this, cx| {
+                cx.notify();
+                this.restart_fetch_models_task(cx);
+            })
+            .log_err();
             Ok(())
         })
     }

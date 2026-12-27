@@ -271,19 +271,22 @@ impl Onboarding {
             })
             .detach();
 
-            let lm_subscription = cx.observe(&lm_registry, |this: &mut Self, _, cx| {
-                if is_wolid_authenticated(cx) {
-                    this.signing_in = false;
-                    if this.terms_accepted {
-                        let kvp = KeyValueStore::global(cx);
-                        db::write_and_log(cx, move || async move {
-                            kvp.write_kvp(FIRST_OPEN.to_string(), "false".to_string())
-                                .await
-                        });
+            let lm_subscription = cx.subscribe(
+                &lm_registry,
+                |this: &mut Self, _, _event: &language_model::Event, cx| {
+                    if is_wolid_authenticated(cx) {
+                        this.signing_in = false;
+                        if this.terms_accepted {
+                            let kvp = KeyValueStore::global(cx);
+                            db::write_and_log(cx, move || async move {
+                                kvp.write_kvp(FIRST_OPEN.to_string(), "false".to_string())
+                                    .await
+                            });
+                        }
                     }
-                }
-                cx.notify();
-            });
+                    cx.notify();
+                },
+            );
 
             Self {
                 workspace: workspace.weak_handle(),
@@ -853,7 +856,15 @@ impl Item for Onboarding {
             terms_accepted,
             signing_in,
             _settings_subscription: cx.observe_global::<SettingsStore>(move |_, cx| cx.notify()),
-            _lm_subscription: cx.observe(&lm_registry, |_, _, cx| cx.notify()),
+            _lm_subscription: cx.subscribe(
+                &lm_registry,
+                |this: &mut Self, _, _: &language_model::Event, cx| {
+                    if is_wolid_authenticated(cx) {
+                        this.signing_in = false;
+                    }
+                    cx.notify();
+                },
+            ),
         })))
     }
 

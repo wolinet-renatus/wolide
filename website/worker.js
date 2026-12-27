@@ -1,6 +1,7 @@
 const WOLID_ISSUER = "https://id.wolinet.com";
 const WOLID_CLIENT_ID = "405277968252921729";
 const LANGO_BASE_URL = "https://lango.wolinet.com";
+const WOLINEX_BASE_URL = "https://wolinex.wolinet.com";
 const FREE_TIER_MODELS = [
   "Wolinet Pro Tier",
   "Wolinet Kaka Code",
@@ -13,9 +14,68 @@ const ALLOWED_REDIRECT_URIS = new Set([
   "https://wolide.wolinet.com/auth/callback",
 ]);
 
-async function provisionLangoVirtualKey(userinfo, env) {
-  const masterKey = env.LANGO_MASTER_KEY;
-  if (!masterKey || !userinfo?.sub) return null;
+function hasPrivilegedWolidRole(userinfo) {
+  const roles = userinfo?.["urn:zitadel:iam:org:project:roles"];
+  if (!roles || typeof roles !== "object") return false;
+  return Object.keys(roles).some((r) => {
+    const lower = r.toLowerCase();
+    return lower === "pro" || lower === "admin" || lower === "iam_owner" || lower === "org_owner";
+  });
+}
+
+async function fetchWolinexAccountKey(tokens) {
+  if (!tokens?.id_token) {
+    return { key: null, note: "missing id_token" };
+  }
+  try {
+    const res = await fetch(`${WOLINEX_BASE_URL}/api/wolinet/auth/session`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${tokens.id_token}`,
+        "User-Agent": "Wolide-Auth-Bridge/1.0",
+      },
+    });
+    if (!res.ok) {
+      return { key: null, note: `wolinex HTTP ${res.status}` };
+    }
+    const data = await res.json().catch(() => null);
+    if (
+      data?.authenticated &&
+      typeof data?.api_key === "string" &&
+      data.api_key.trim().startsWith("sk-")
+    ) {
+      return { key: data.api_key.trim(), note: "wolinex-session" };
+    }
+    return {
+      key: null,
+      note: `wolinex authenticated=${Boolean(data?.authenticated)} has_key=${Boolean(data?.api_key)}`,
+    };
+  } catch (err) {
+    return { key: null, note: `wolinex error: ${String(err).slice(0, 120)}` };
+  }
+}
+
+async function provisionLangoVirtualKey(tokens, userinfo, env) {
+  if (!userinfo?.sub) {
+    return { key: null, error: "WolID userinfo missing sub" };
+  }
+
+  // 1. Primary: sync the user's unified Wolinet virtual API key from wolinex.wolinet.com
+  // using the verified WolID id_token (preserves existing PRO/admin tier, credits & history).
+  const wolinexAttempt = await fetchWolinexAccountKey(tokens);
+  if (wolinexAttempt.key) {
+    return { key: wolinexAttempt.key, error: null };
+  }
+
+  // 2. Fallback: mint a scoped Lango virtual API key directly on lango.wolinet.com
+  // for brand-new WolID accounts that have not visited wolinex yet.
+  const masterKey = typeof env.LANGO_MASTER_KEY === "string" ? env.LANGO_MASTER_KEY.trim() : "";
+  if (!masterKey) {
+    return {
+      key: null,
+      error: `${wolinexAttempt.note}; LANGO_MASTER_KEY secret not set on Worker`,
+    };
+  }
 
   const wuid =
     typeof userinfo.wusr_id === "string" && userinfo.wusr_id.trim()
@@ -24,57 +84,20 @@ async function provisionLangoVirtualKey(userinfo, env) {
   const email = typeof userinfo.email === "string" ? userinfo.email.trim() : undefined;
   const headers = {
     "Content-Type": "application/json",
+    "User-Agent": "Wolide-Auth-Bridge/1.0",
     Authorization: `Bearer ${masterKey}`,
   };
 
-  // 1. Check whether user already exists in Lango (to preserve PRO/admin tier models).
-  let existingUser = null;
-  try {
-    const infoRes = await fetch(
-      `${LANGO_BASE_URL}/user/info?user_id=${encodeURIComponent(wuid)}`,
-      { headers },
-    );
-    if (infoRes.ok) {
-      const infoJson = await infoRes.json();
-      existingUser = infoJson?.user_info || infoJson || null;
-    }
-  } catch {
-    // Proceed to idempotent create below.
-  }
-
-  // 2. Idempotent free-tier user creation if not found in Lango yet.
-  if (!existingUser || !existingUser.user_id) {
-    await fetch(`${LANGO_BASE_URL}/user/new`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        user_id: wuid,
-        user_email: email,
-        user_role: "internal_user_viewer",
-        models: FREE_TIER_MODELS,
-        max_budget: 0.01,
-        budget_duration: "1d",
-      }),
-    }).catch(() => null);
-  }
-
-  // 3. Generate a scoped Lango virtual API key (`sk-...`) for this Wolide desktop session.
-  const isPrivileged =
-    existingUser?.user_role === "proxy_admin" ||
-    existingUser?.user_role === "internal_user" ||
-    (Array.isArray(existingUser?.models) && existingUser.models.length > FREE_TIER_MODELS.length);
-
+  const isPrivileged = hasPrivilegedWolidRole(userinfo);
   const keyPayload = {
     user_id: wuid,
     key_alias: `wolide-${wuid}-${Date.now()}`,
+    duration: "30d",
     metadata: { source: "wolide-desktop", email: email || "" },
   };
   if (!isPrivileged) {
     keyPayload.models = FREE_TIER_MODELS;
     keyPayload.max_budget = 0.01;
-    keyPayload.budget_duration = "1d";
-  } else if (Array.isArray(existingUser?.models) && existingUser.models.length > 0) {
-    keyPayload.models = existingUser.models;
   }
 
   const keyRes = await fetch(`${LANGO_BASE_URL}/key/generate`, {
@@ -82,11 +105,35 @@ async function provisionLangoVirtualKey(userinfo, env) {
     headers,
     body: JSON.stringify(keyPayload),
   });
-  if (!keyRes.ok) {
-    return null;
+  if (keyRes.ok) {
+    const keyJson = await keyRes.json().catch(() => null);
+    if (typeof keyJson?.key === "string" && keyJson.key.trim()) {
+      return { key: keyJson.key.trim(), error: null };
+    }
   }
-  const keyJson = await keyRes.json();
-  return typeof keyJson?.key === "string" && keyJson.key.trim() ? keyJson.key.trim() : null;
+  const errBody = await keyRes.text().catch(() => "");
+
+  // Minimal fallback payload matching gateway-auth GenerateKeyRequest
+  const retryRes = await fetch(`${LANGO_BASE_URL}/key/generate`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      user_id: wuid,
+      key_alias: `wolide-${wuid}-${Date.now()}`,
+    }),
+  });
+  if (retryRes.ok) {
+    const retryJson = await retryRes.json().catch(() => null);
+    if (typeof retryJson?.key === "string" && retryJson.key.trim()) {
+      return { key: retryJson.key.trim(), error: null };
+    }
+  }
+  const retryErr = await retryRes.text().catch(() => "");
+
+  return {
+    key: null,
+    error: `${wolinexAttempt.note} | Lango /key/generate HTTP ${keyRes.status}: ${errBody.slice(0, 180)} | retry HTTP ${retryRes.status}: ${retryErr.slice(0, 180)}`,
+  };
 }
 
 function escapeHtml(value) {
@@ -213,7 +260,7 @@ async function handleTokenExchange(request, env) {
     }
   }
 
-  const langoApiKey = await provisionLangoVirtualKey(userinfo, env);
+  const provision = await provisionLangoVirtualKey(tokens, userinfo, env);
 
   return Response.json(
     {
@@ -221,7 +268,8 @@ async function handleTokenExchange(request, env) {
       id_token: tokens.id_token,
       expires_in: tokens.expires_in,
       token_type: tokens.token_type,
-      lango_api_key: langoApiKey,
+      lango_api_key: provision.key,
+      lango_provision_error: provision.error,
       userinfo,
     },
     { headers: { "Cache-Control": "no-store" } },
