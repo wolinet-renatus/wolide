@@ -316,7 +316,7 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
                 ),
                 MenuItem::action("Wolide Repository", feedback::OpenZedRepo),
                 MenuItem::action(
-                    "Zed Twitter",
+                    "Wolinet Website",
                     super::OpenBrowser {
                         url: "https://twitter.com/zeddotdev".into(),
                     },

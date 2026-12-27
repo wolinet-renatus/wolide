@@ -55,7 +55,7 @@ This CLI is a separate binary that invokes Wolide.
 
 Examples:
     `zed`
-          Simply opens Zed
+          Simply opens Wolide
     `zed --foreground`
           Runs in foreground (shows all logs)
     `zed path-to-your-project`
@@ -87,8 +87,8 @@ struct Args {
     classic: bool,
     /// Sets a custom directory for all user data (e.g., database, extensions, logs).
     /// This overrides the default platform-specific data directory location:
-    #[cfg_attr(target_os = "macos", doc = "`~/Library/Application Support/Zed`.")]
-    #[cfg_attr(target_os = "windows", doc = "`%LOCALAPPDATA%\\Zed`.")]
+    #[cfg_attr(target_os = "macos", doc = "`~/Library/Application Support/Wolide`.")]
+    #[cfg_attr(target_os = "windows", doc = "`%LOCALAPPDATA%\\Wolide`.")]
     #[cfg_attr(
         not(any(target_os = "windows", target_os = "macos")),
         doc = "`$XDG_DATA_HOME/zed`."

@@ -55,10 +55,10 @@ fn resource_path(path: &std::path::Path) -> String {
 pub fn compile(target: Target) -> Result<(), Box<dyn std::error::Error>> {
     let channel = option_env!("RELEASE_CHANNEL").unwrap_or("dev");
     let (icon_filename, product_name) = match channel {
-        "stable" => ("app-icon.ico", "Zed"),
-        "preview" => ("app-icon-preview.ico", "Zed Preview"),
-        "nightly" => ("app-icon-nightly.ico", "Zed Nightly"),
-        _ => ("app-icon-dev.ico", "Zed Dev"),
+        "stable" => ("app-icon.ico", "Wolide"),
+        "preview" => ("app-icon-preview.ico", "Wolide Preview"),
+        "nightly" => ("app-icon-nightly.ico", "Wolide Nightly"),
+        _ => ("app-icon-dev.ico", "Wolide Dev"),
     };
     let icon = resource_path(&std::path::Path::new(ICON_DIR).join(icon_filename));
     let extra_resource = match target {
@@ -111,8 +111,8 @@ BEGIN
             VALUE "FileVersion", "{pkg_version}\0"
             VALUE "ProductName", "{product_name}\0"
             VALUE "ProductVersion", "{product_version}\0"
-            VALUE "CompanyName", "Zed Industries, Inc.\0"
-            VALUE "LegalCopyright", "Copyright 2022 - 2025 Zed Industries, Inc.\0"
+            VALUE "CompanyName", "Wolinet Technology\0"
+            VALUE "LegalCopyright", "Copyright 2026 Wolinet Technology\0"
         END
     END
     BLOCK "VarFileInfo"

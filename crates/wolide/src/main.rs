@@ -174,7 +174,7 @@ fn fail_to_open_window_async(e: anyhow::Error, cx: &mut AsyncApp) {
 
 fn fail_to_open_window(e: anyhow::Error, _cx: &mut App) {
     eprintln!(
-        "Zed failed to open a window: {e:?}. See https://docs.wolinet.com/linux for troubleshooting steps."
+        "Wolide failed to open a window: {e:?}. See https://docs.wolinet.com/linux for troubleshooting steps."
     );
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     {
@@ -194,7 +194,7 @@ fn fail_to_open_window(e: anyhow::Error, _cx: &mut App) {
             proxy
                 .add_notification(
                     notification_id,
-                    Notification::new("Zed failed to launch")
+                    Notification::new("Wolide failed to launch")
                         .body(Some(
                             format!(
                                 "{e:?}. See https://docs.wolinet.com/linux for troubleshooting steps."
@@ -335,7 +335,7 @@ fn main() {
             client::telemetry::guessed_os_name(),
             client::telemetry::os_version(),
         );
-        println!("Zed System Specs (from CLI):\n{}", system_specs);
+        println!("Wolide System Specs (from CLI):\n{}", system_specs);
         return;
     }
 
@@ -347,7 +347,7 @@ fn main() {
         .unwrap();
 
     log::info!(
-        "========== starting zed version {}, sha {} ==========",
+        "========== starting wolide version {}, sha {} ==========",
         app_version,
         app_commit_sha
             .as_ref()
@@ -519,7 +519,7 @@ fn main() {
         handle_keymap_file_changes(user_keymap_file_rx, user_keymap_watcher, cx);
 
         let user_agent = format!(
-            "Zed/{} ({}; {})",
+            "Wolide/{} ({}; {})",
             AppVersion::global(cx),
             std::env::consts::OS,
             std::env::consts::ARCH
