@@ -657,23 +657,14 @@ impl State {
         let http_client = self.http_client.clone();
         self.fetch_models_task = Some(cx.spawn(async move |this, cx| {
             let result = fetch_assigned_models(http_client.as_ref(), &api_key).await;
+            let mut loaded_models = false;
             this.update(cx, |this, cx| match result {
                 Ok(models) => {
                     log::info!("Loaded {} Wolinet AI models from Lango", models.len());
+                    loaded_models = !models.is_empty();
                     this.available_models = models;
                     this.last_fetch_models_error = None;
                     cx.notify();
-                    // Automatically select a default Lango model if none is active yet so
-                    // AI works out of the box with zero manual configuration.
-                    let registry = LanguageModelRegistry::global(cx);
-                    registry.update(cx, |registry, cx| {
-                        if registry.default_model().is_none()
-                            && let Some(provider) = registry.provider(&PROVIDER_ID)
-                            && let Some(default_model) = provider.default_model(cx)
-                        {
-                            registry.set_default_model(Some(default_model), cx);
-                        }
-                    });
                 }
                 Err(error) => {
                     let msg = error.to_string();
@@ -695,6 +686,22 @@ impl State {
                 }
             })
             .log_err();
+
+            // Automatically select a default Lango model AFTER releasing the mutable borrow
+            // on `State` so `provider.default_model(cx)` can read `State` without double-leasing.
+            if loaded_models {
+                cx.update(|cx| {
+                    let registry = LanguageModelRegistry::global(cx);
+                    registry.update(cx, |registry, cx| {
+                        if registry.default_model().is_none()
+                            && let Some(provider) = registry.provider(&PROVIDER_ID)
+                            && let Some(default_model) = provider.default_model(cx)
+                        {
+                            registry.set_default_model(Some(default_model), cx);
+                        }
+                    });
+                });
+            }
         }));
     }
 }
