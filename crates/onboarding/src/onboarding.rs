@@ -515,20 +515,14 @@ impl Onboarding {
                         this.terms_checked = !this.terms_checked;
                         cx.notify();
                     }))
-                    .child(
-                        Checkbox::new(
-                            "accept-terms-checkbox",
-                            if checked {
-                                ToggleState::Selected
-                            } else {
-                                ToggleState::Unselected
-                            },
-                        )
-                        .on_click(cx.listener(|this, selection, _, cx| {
-                            this.terms_checked = matches!(selection, ToggleState::Selected);
-                            cx.notify();
-                        })),
-                    )
+                    .child(Checkbox::new(
+                        "accept-terms-checkbox",
+                        if checked {
+                            ToggleState::Selected
+                        } else {
+                            ToggleState::Unselected
+                        },
+                    ))
                     .child(
                         Label::new(
                             "I agree to the Wolinet Terms of Service and Wolide Software License",

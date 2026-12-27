@@ -12,7 +12,7 @@ use language_model::{
     LanguageModel, LanguageModelClient, LanguageModelCompletionError,
     LanguageModelCompletionStream, LanguageModelId, LanguageModelName, LanguageModelProvider,
     LanguageModelProviderId, LanguageModelProviderName, LanguageModelProviderState,
-    LanguageModelRequest, LanguageModelToolChoiceSupport, ModelRateLimiters,
+    LanguageModelRegistry, LanguageModelRequest, LanguageModelToolChoiceSupport, ModelRateLimiters,
     PromptCompactionStrategy, ProviderSettingsView, RateLimiter, env_var, unavailable_error,
 };
 use rand::RngCore as _;
@@ -175,6 +175,8 @@ struct WolidUserinfoResponse {
 struct BridgeExchangeResponse {
     access_token: String,
     #[serde(default)]
+    lango_api_key: Option<String>,
+    #[serde(default)]
     userinfo: Option<WolidUserinfoResponse>,
 }
 
@@ -218,7 +220,11 @@ async fn exchange_wolid_code(
         if bridge_status.is_success() {
             let parsed: BridgeExchangeResponse = serde_json::from_str(&bridge_body)
                 .context("failed to parse Wolide auth bridge response")?;
-            (parsed.access_token, parsed.userinfo)
+            let api_key = parsed
+                .lango_api_key
+                .filter(|k| !k.trim().is_empty())
+                .unwrap_or(parsed.access_token);
+            (api_key, parsed.userinfo)
         } else {
             return Err(anyhow!(
                 "Wolide auth bridge failed (HTTP {bridge_status}): {bridge_body}. Deploy website/ to wolide.wolinet.com with WOLID_CLIENT_SECRET configured."
@@ -482,9 +488,9 @@ impl State {
     }
 
     fn start_wolid_pkce_login(&mut self, cx: &mut Context<Self>) {
-        if self.wolid_login_in_progress {
-            return;
-        }
+        // Cancel any previous pending login attempt so clicking "Continue with WolID"
+        // always opens a fresh browser sign-in flow instead of silently returning.
+        self.wolid_login_task = None;
         self.wolid_login_error = None;
         self.wolid_login_in_progress = true;
         cx.notify();
@@ -596,19 +602,23 @@ impl State {
 
             match result {
                 Ok((access_token, session)) => {
+                    log::info!(
+                        "WolID sign-in succeeded (wuid={}, email={:?})",
+                        session.wuid,
+                        session.email
+                    );
                     this.update(cx, |this, cx| {
                         this.wolid_session = Some(session);
                         this.wolid_login_in_progress = false;
                         this.wolid_login_error = None;
-                        if !this.api_key_state.has_key() {
-                            this.set_api_key(Some(access_token), cx)
-                                .detach_and_log_err(cx);
-                        }
+                        this.set_api_key(Some(access_token), cx)
+                            .detach_and_log_err(cx);
                         cx.notify();
                     })
                     .log_err();
                 }
                 Err(error) => {
+                    log::error!("WolID sign-in failed: {error:#}");
                     this.update(cx, |this, cx| {
                         this.wolid_login_in_progress = false;
                         this.wolid_login_error = Some(error.to_string());
@@ -632,13 +642,38 @@ impl State {
             let result = fetch_assigned_models(http_client.as_ref(), &api_key).await;
             this.update(cx, |this, cx| match result {
                 Ok(models) => {
+                    log::info!("Loaded {} Wolinet AI models from Lango", models.len());
                     this.available_models = models;
                     this.last_fetch_models_error = None;
                     cx.notify();
+                    // Automatically select a default Lango model if none is active yet so
+                    // AI works out of the box with zero manual configuration.
+                    let registry = LanguageModelRegistry::global(cx);
+                    registry.update(cx, |registry, cx| {
+                        if registry.default_model().is_none()
+                            && let Some(provider) = registry.provider(&PROVIDER_ID)
+                            && let Some(default_model) = provider.default_model(cx)
+                        {
+                            registry.set_default_model(Some(default_model), cx);
+                        }
+                    });
                 }
                 Err(error) => {
+                    let msg = error.to_string();
                     log::warn!("failed to refresh Wolinet AI models from Lango: {error:#}");
-                    this.last_fetch_models_error = Some(error.to_string());
+                    this.last_fetch_models_error = Some(msg.clone());
+                    // If the cached credential is rejected with 401 and is not a Lango
+                    // virtual key (`sk-...`), clear it so the user is cleanly prompted
+                    // to re-authenticate and obtain a provisioned Lango key.
+                    if msg.contains("401")
+                        && this
+                            .api_key_state
+                            .key(LANGO_API_URL)
+                            .is_some_and(|k| !k.starts_with("sk-"))
+                    {
+                        log::info!("Clearing non-Lango 401 token from keychain");
+                        this.set_api_key(None, cx).detach_and_log_err(cx);
+                    }
                     cx.notify();
                 }
             })
