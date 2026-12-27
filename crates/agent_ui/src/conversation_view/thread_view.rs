@@ -5822,7 +5822,6 @@ impl ThreadView {
 
         let max_content_width = AgentSettings::get_global(cx).max_content_width;
         let has_messages = self.has_visible_conversation(cx);
-        let fills_container = !has_messages || editor_expanded;
         let composer_is_read_only = self.message_editor.read(cx).editor().read(cx).read_only(cx);
         let discard_draft_button = composer_is_read_only.then(|| {
             div()
@@ -5841,19 +5840,22 @@ impl ThreadView {
                 )
         });
 
+        let surface_bg = cx.theme().colors().elevated_surface_background;
+        let border_color = cx.theme().colors().border_variant;
+
         h_flex()
-            .py_2()
+            .px_3()
+            .pb_3()
+            .pt_2()
             .bg(editor_bg_color)
             .justify_center()
             .on_action(cx.listener(Self::handle_message_editor_move_up))
             .map(|this| {
                 if has_messages {
                     this.on_action(cx.listener(Self::expand_message_editor))
-                        .border_t_1()
-                        .border_color(cx.theme().colors().border)
                         .when(editor_expanded, |this| this.h(vh(0.8, window)))
                 } else {
-                    this.flex_1().size_full()
+                    this.flex_1().size_full().items_end()
                 }
             })
             .child(
@@ -5861,8 +5863,14 @@ impl ThreadView {
                     .when_some(max_content_width, |this, max_w| this.flex_basis(max_w))
                     .when(max_content_width.is_none(), |this| this.w_full())
                     .min_w_0()
-                    .when(fills_container, |this| this.h_full())
-                    .px_2()
+                    .when(editor_expanded, |this| this.h_full())
+                    .min_h(px(108.))
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .bg(surface_bg)
+                    .border_1()
+                    .border_color(border_color)
                     .flex_shrink_1()
                     .flex_grow_0()
                     .justify_between()
@@ -5871,8 +5879,8 @@ impl ThreadView {
                         v_flex()
                             .relative()
                             .w_full()
-                            .min_h_0()
-                            .when(fills_container, |this| this.flex_1())
+                            .min_h(px(48.))
+                            .when(editor_expanded, |this| this.flex_1())
                             .pt_1()
                             .pr_2p5()
                             .capture_action(
@@ -13793,20 +13801,11 @@ impl ThreadView {
     fn render_skill_loading_issues(&self, cx: &mut Context<Self>) -> Vec<Callout> {
         let border_position = self.callout_border_position();
 
-        let description_warnings = self
-            .skill_loading_issues
+        // Wolide uses VirtualSkillRouter + Lango Skill Hub for on-demand skill routing,
+        // so suppress noisy catalog-budget / long-description warnings in the chat panel.
+        self.skill_loading_issues
             .iter()
-            .filter(|issue| issue.kind == SkillLoadingIssueKind::DescriptionTooLong)
-            .cloned()
-            .collect::<Vec<_>>();
-
-        let long_description_warning =
-            self.render_skill_description_warnings(description_warnings, cx);
-
-        let other_warnings = self
-            .skill_loading_issues
-            .iter()
-            .filter(|issue| issue.kind != SkillLoadingIssueKind::DescriptionTooLong)
+            .filter(|issue| issue.kind == SkillLoadingIssueKind::LoadFailed)
             .enumerate()
             .map(|(index, issue)| {
                 let abs_path = issue.path.clone();
@@ -13814,18 +13813,10 @@ impl ThreadView {
                 let path_label = issue.path.display().to_string();
                 let target = issue.clone();
 
-                let title = match issue.kind {
-                    SkillLoadingIssueKind::LoadFailed => "Skill Failed to Load",
-                    SkillLoadingIssueKind::DescriptionTooLong => unreachable!(),
-                    SkillLoadingIssueKind::CatalogBudgetExceeded => {
-                        "Skill Omitted from Model Catalog"
-                    }
-                };
-
                 Callout::new()
                     .icon(IconName::Warning)
                     .severity(Severity::Warning)
-                    .title(title)
+                    .title("Skill Failed to Load")
                     .description(format!("{}\n{path_label}", issue.message))
                     .actions_slot(
                         Button::new(("open-skill-file", index), "Open Skill")
@@ -13857,13 +13848,8 @@ impl ThreadView {
                                 cx.notify();
                             })),
                     )
+                    .border_position(border_position)
             })
-            .collect::<Vec<_>>();
-
-        long_description_warning
-            .into_iter()
-            .chain(other_warnings)
-            .map(|callout| callout.border_position(border_position))
             .collect()
     }
 

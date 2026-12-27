@@ -1568,7 +1568,7 @@ impl AgentPanel {
         })
     }
 
-    pub(crate) fn new(workspace: &Workspace, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(workspace: &Workspace, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let fs = workspace.app_state().fs.clone();
         let user_store = workspace.app_state().user_store.clone();
         let project = workspace.project();
@@ -1611,10 +1611,35 @@ impl AgentPanel {
         });
 
         let connection_store = cx.new(|cx| AgentConnectionStore::new(project.clone(), cx));
+        cx.subscribe(
+            &LanguageModelRegistry::global(cx),
+            |_, _, _: &language_model::Event, cx| cx.notify(),
+        )
+        .detach();
         let _project_subscription =
-            cx.subscribe(&project, |this, _project, event, cx| match event {
-                project::Event::WorktreeAdded(_)
-                | project::Event::WorktreeRemoved(_)
+            cx.subscribe_in(&project, window, |this, project, event, window, cx| match event {
+                project::Event::WorktreeAdded(_) => {
+                    this.ensure_native_agent_connection(cx);
+                    this.update_thread_work_dirs(cx);
+                    this.persist_all_terminal_metadata(cx);
+                    let has_dir_worktree = project
+                        .read(cx)
+                        .visible_worktrees(cx)
+                        .any(|t| t.read(cx).root_entry().is_some_and(|e| e.is_dir()));
+                    if this.enabled(cx) && has_dir_worktree {
+                        cx.defer_in(window, |this, window, cx| {
+                            this.workspace
+                                .update(cx, |workspace, cx| {
+                                    if !workspace.right_dock().read(cx).is_open() {
+                                        workspace.open_panel::<AgentPanel>(window, cx);
+                                    }
+                                })
+                                .ok();
+                        });
+                    }
+                    cx.notify();
+                }
+                project::Event::WorktreeRemoved(_)
                 | project::Event::WorktreeOrderChanged
                 | project::Event::WorktreePathsChanged { .. } => {
                     this.ensure_native_agent_connection(cx);
@@ -6399,6 +6424,15 @@ impl AgentPanel {
     }
 
     fn should_render_new_user_onboarding(&mut self, cx: &mut Context<Self>) -> bool {
+        // Never show the sign-in onboarding card when WolID / Lango is already authenticated.
+        let has_configured_provider = LanguageModelRegistry::read_global(cx)
+            .providers()
+            .iter()
+            .any(|provider| provider.is_authenticated(cx));
+        if has_configured_provider {
+            return false;
+        }
+
         if self
             .new_user_onboarding_upsell_dismissed
             .load(Ordering::Acquire)
@@ -6406,40 +6440,10 @@ impl AgentPanel {
             return false;
         }
 
-        let user_store = self.user_store.read(cx);
-
-        if user_store.plan().is_some_and(|plan| plan == Plan::ZedPro)
-            && user_store
-                .subscription_period()
-                .and_then(|period| period.0.checked_add_days(chrono::Days::new(1)))
-                .is_some_and(|date| date < chrono::Utc::now())
-        {
-            if !self
-                .new_user_onboarding_upsell_dismissed
-                .load(Ordering::Acquire)
-            {
-                self.dismiss_ai_onboarding(cx);
-            }
-            return false;
-        }
-
-        let has_configured_non_zed_providers = LanguageModelRegistry::read_global(cx)
-            .providers()
-            .iter()
-            .any(|provider| {
-                provider.is_authenticated(cx)
-                    && provider.id() != language_model::ZED_CLOUD_PROVIDER_ID
-            });
-
         match &self.base_view {
             BaseView::Uninitialized | BaseView::Terminal { .. } => false,
             BaseView::AgentThread { conversation_view } => {
-                if conversation_view.read(cx).as_native_thread(cx).is_some() {
-                    let history_is_empty = ThreadStore::global(cx).read(cx).is_empty();
-                    history_is_empty || !has_configured_non_zed_providers
-                } else {
-                    false
-                }
+                conversation_view.read(cx).as_native_thread(cx).is_some()
             }
         }
     }

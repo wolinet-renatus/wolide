@@ -774,18 +774,35 @@ impl Render for Onboarding {
                                         ),
                                 )
                                 .child(
-                                    Button::new("finish_setup", "Open Workspace")
-                                        .style(ButtonStyle::Filled)
-                                        .size(ButtonSize::Medium)
-                                        .width(rems_from_px(200_f32))
-                                        .key_binding(KeyBinding::for_action_in(
-                                            &Finish,
-                                            &self.focus_handle,
-                                            cx,
-                                        ))
-                                        .on_click(|_, window, cx| {
-                                            window.dispatch_action(Finish.boxed_clone(), cx);
-                                        }),
+                                    h_flex()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("open_project_folder", "Open Project Folder")
+                                                .style(ButtonStyle::Filled)
+                                                .size(ButtonSize::Medium)
+                                                .on_click(|_, window, cx| {
+                                                    window.dispatch_action(
+                                                        workspace::Open::default().boxed_clone(),
+                                                        cx,
+                                                    );
+                                                }),
+                                        )
+                                        .child(
+                                            Button::new("finish_setup", "Continue to Workspace")
+                                                .style(ButtonStyle::Outlined)
+                                                .size(ButtonSize::Medium)
+                                                .key_binding(KeyBinding::for_action_in(
+                                                    &Finish,
+                                                    &self.focus_handle,
+                                                    cx,
+                                                ))
+                                                .on_click(|_, window, cx| {
+                                                    window.dispatch_action(
+                                                        Finish.boxed_clone(),
+                                                        cx,
+                                                    );
+                                                }),
+                                        ),
                                 ),
                         )
                         .child(Divider::horizontal().color(ui::DividerColor::BorderVariant))

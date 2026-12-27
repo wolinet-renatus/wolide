@@ -128,6 +128,7 @@ pub trait PanelHandle: Send + Sync {
     fn activation_focus_handle(&self, cx: &App) -> FocusHandle;
     fn to_any(&self) -> AnyView;
     fn activation_priority(&self, cx: &App) -> u32;
+    fn starts_open(&self, window: &Window, cx: &App) -> bool;
     fn enabled(&self, cx: &App) -> bool;
     fn hide_button_setting(&self, cx: &App) -> Option<HideStatusItem>;
     fn move_to_next_position(&self, window: &mut Window, cx: &mut App) {
@@ -241,6 +242,10 @@ where
 
     fn to_any(&self) -> AnyView {
         self.clone().into()
+    }
+
+    fn starts_open(&self, window: &Window, cx: &App) -> bool {
+        self.read(cx).starts_open(window, cx)
     }
 
     fn panel_focus_handle(&self, cx: &App) -> FocusHandle {
@@ -875,7 +880,25 @@ impl Dock {
         {
             panel.set_zoomed(true, window, cx)
         }
-        self.set_open_internal(serialized.visible, window, cx);
+        // If this dock had no matching saved panel (e.g., migrating from an older
+        // dock layout where Explorer/Agent lived on the opposite side), honor any
+        // panel in this dock that declares `starts_open`.
+        let has_matching_saved_panel = serialized
+            .active_panel
+            .as_deref()
+            .is_some_and(|name| self.panel_index_for_persistent_name(name, cx).is_some());
+        if !serialized.visible
+            && !has_matching_saved_panel
+            && let Some(idx) = self
+                .panel_entries
+                .iter()
+                .position(|entry| entry.panel.starts_open(window, cx))
+        {
+            self.activate_panel_internal(idx, window, cx);
+            self.set_open_internal(true, window, cx);
+        } else {
+            self.set_open_internal(serialized.visible, window, cx);
+        }
     }
 
     pub(crate) fn finish_restoration(&mut self) {

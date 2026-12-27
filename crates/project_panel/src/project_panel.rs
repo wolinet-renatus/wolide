@@ -798,8 +798,27 @@ impl ProjectPanel {
                         this.update_visible_entries(None, false, false, window, cx);
                         cx.notify();
                     }
+                    project::Event::WorktreeAdded(_) => {
+                        this.update_visible_entries(None, false, false, window, cx);
+                        let has_dir_worktree = project.read(cx).visible_worktrees(cx).any(|tree| {
+                            tree.read(cx)
+                                .root_entry()
+                                .is_some_and(|entry| entry.is_dir())
+                        });
+                        if ProjectPanelSettings::get_global(cx).starts_open && has_dir_worktree {
+                            cx.defer_in(window, |this, window, cx| {
+                                this.workspace
+                                    .update(cx, |workspace, cx| {
+                                        if !workspace.left_dock().read(cx).is_open() {
+                                            workspace.open_panel::<ProjectPanel>(window, cx);
+                                        }
+                                    })
+                                    .ok();
+                            });
+                        }
+                        cx.notify();
+                    }
                     project::Event::WorktreeUpdatedEntries(_, _)
-                    | project::Event::WorktreeAdded(_)
                     | project::Event::WorktreeOrderChanged => {
                         this.update_visible_entries(None, false, false, window, cx);
                         cx.notify();
