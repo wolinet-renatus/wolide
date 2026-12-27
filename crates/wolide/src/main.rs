@@ -1871,6 +1871,13 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
 }
 
 async fn authenticate(client: Arc<Client>, cx: &AsyncApp) -> Result<()> {
+    // Sovereign Wolide authenticates via WolID OIDC PKCE in `language_models::provider::wolinet`;
+    // only run legacy collab `client` authentication against local/test collab servers.
+    let base = client.http_client().base_url();
+    if !base.starts_with("http://127.0.0.1") && !base.starts_with("http://localhost") {
+        return Ok(());
+    }
+
     if stdout_is_a_pty() {
         if client::IMPERSONATE_LOGIN.is_some() {
             client.sign_in_with_optional_connect(false, cx).await?;

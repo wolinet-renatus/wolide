@@ -334,11 +334,161 @@ pub struct WolinetModelDescriptor {
     pub max_output_tokens: u64,
     pub supports_tools: bool,
     pub supports_images: bool,
+    pub is_agent: bool,
+}
+
+fn humanize_model_identifier(raw: &str, is_agent: bool) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "Wolinet AI".to_string();
+    }
+
+    let stripped = trimmed
+        .strip_prefix("agent_wl_")
+        .or_else(|| trimmed.strip_prefix("agent-wl-"))
+        .unwrap_or(trimmed);
+    let was_agent_prefix = stripped.len() != trimmed.len();
+
+    let mut words: Vec<String> = Vec::new();
+    for token in stripped.split(|c: char| c == '_' || c == '-' || c.is_whitespace()) {
+        if token.is_empty() {
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        let word = match lower.as_str() {
+            "wl" => "Wolinet".to_string(),
+            "ai" => "AI".to_string(),
+            "fin" => "Finance".to_string(),
+            "pro" => "Pro".to_string(),
+            "max" => "Max".to_string(),
+            "ui" => "UI".to_string(),
+            "ux" => "UX".to_string(),
+            "api" => "API".to_string(),
+            "sql" => "SQL".to_string(),
+            _ if token.chars().all(|c| c.is_ascii_digit() || c == 'b' || c == 'B')
+                && token.chars().any(|c| c.is_ascii_digit()) =>
+            {
+                token.to_ascii_uppercase()
+            }
+            _ => {
+                let mut chars = token.chars();
+                match chars.next() {
+                    Some(first) => {
+                        let rest = chars.as_str();
+                        if rest.chars().any(|c| c.is_uppercase()) {
+                            format!("{}{}", first.to_uppercase(), rest)
+                        } else {
+                            format!("{}{}", first.to_uppercase(), rest.to_lowercase())
+                        }
+                    }
+                    None => String::new(),
+                }
+            }
+        };
+        if !word.is_empty() {
+            words.push(word);
+        }
+    }
+
+    if was_agent_prefix
+        && !words
+            .first()
+            .is_some_and(|w| w.eq_ignore_ascii_case("wolinet") || w.eq_ignore_ascii_case("wolinex"))
+    {
+        words.insert(0, "Wolinet".to_string());
+    }
+    if (is_agent || was_agent_prefix)
+        && !words
+            .last()
+            .is_some_and(|w| w.eq_ignore_ascii_case("agent"))
+    {
+        words.push("Agent".to_string());
+    }
+
+    words.join(" ")
+}
+
+fn format_model_display_name(
+    id: &str,
+    display_name: Option<&str>,
+    name: Option<&str>,
+    is_agent: bool,
+) -> String {
+    for candidate in [display_name, name].into_iter().flatten() {
+        let trimmed = candidate.trim();
+        if !trimmed.is_empty() && !trimmed.contains('_') {
+            return trimmed.to_string();
+        }
+        if !trimmed.is_empty() {
+            return humanize_model_identifier(trimmed, is_agent);
+        }
+    }
+    if id.contains('_') || id.starts_with("agent-") {
+        humanize_model_identifier(id, is_agent)
+    } else {
+        id.trim().to_string()
+    }
+}
+
+fn is_chat_capable_model(entry: &ModelEntry) -> bool {
+    if let Some(mode) = entry.mode.as_deref() {
+        let m = mode.trim().to_ascii_lowercase();
+        if matches!(
+            m.as_str(),
+            "embedding"
+                | "embeddings"
+                | "image_generation"
+                | "image"
+                | "video_generation"
+                | "video"
+                | "audio_speech"
+                | "audio_transcription"
+                | "audio"
+                | "rerank"
+                | "ocr"
+        ) {
+            return false;
+        }
+    }
+
+    if !entry.supported_endpoints.is_empty() {
+        let supports_chat = entry.supported_endpoints.iter().any(|ep| {
+            let e = ep.trim().to_ascii_lowercase();
+            e.contains("/chat/completions") || e.contains("/responses") || e.contains("/messages")
+        });
+        if !supports_chat {
+            return false;
+        }
+    }
+
+    let lower_id = entry.id.to_ascii_lowercase();
+    if entry.mode.is_none()
+        && entry.supported_endpoints.is_empty()
+        && (lower_id.contains("embed")
+            || lower_id.contains("image")
+            || lower_id.contains("video")
+            || lower_id.contains("transcribe")
+            || lower_id.contains("sauti")
+            || lower_id.contains("audio")
+            || lower_id.contains("voice"))
+    {
+        return false;
+    }
+
+    true
 }
 
 impl WolinetModelDescriptor {
     fn from_entry(entry: ModelEntry) -> Self {
-        let display_name = entry.display_name.unwrap_or_else(|| entry.id.clone());
+        let is_agent = entry.is_agent.unwrap_or_else(|| {
+            entry.id.starts_with("agent_wl_") || entry.id.starts_with("agent-")
+        });
+        let display_name = format_model_display_name(
+            &entry.id,
+            entry.display_name.as_deref(),
+            entry.name.as_deref(),
+            is_agent,
+        );
         Self {
             id: entry.id,
             display_name,
@@ -346,6 +496,7 @@ impl WolinetModelDescriptor {
             max_output_tokens: entry.max_output_tokens.unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS),
             supports_tools: entry.supports_tools.unwrap_or(true),
             supports_images: entry.supports_images.unwrap_or(true),
+            is_agent,
         }
     }
 }
@@ -359,7 +510,15 @@ struct ModelsResponse {
 struct ModelEntry {
     id: String,
     #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
     display_name: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    is_agent: Option<bool>,
+    #[serde(default)]
+    supported_endpoints: Vec<String>,
     #[serde(default)]
     max_tokens: Option<u64>,
     #[serde(default)]
@@ -368,6 +527,54 @@ struct ModelEntry {
     supports_tools: Option<bool>,
     #[serde(default)]
     supports_images: Option<bool>,
+}
+
+fn normalize_lango_models(entries: Vec<ModelEntry>) -> Vec<WolinetModelDescriptor> {
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_names = std::collections::HashSet::new();
+    let mut models = Vec::new();
+
+    for entry in entries {
+        if entry.id.trim().is_empty() || !is_chat_capable_model(&entry) {
+            continue;
+        }
+        let id_key = entry.id.trim().to_ascii_lowercase();
+        if !seen_ids.insert(id_key) {
+            continue;
+        }
+        let descriptor = WolinetModelDescriptor::from_entry(entry);
+        let name_key = descriptor.display_name.to_ascii_lowercase();
+        if !seen_names.insert(name_key) {
+            continue;
+        }
+        models.push(descriptor);
+    }
+
+    models.sort_by(|a, b| {
+        let rank = |m: &WolinetModelDescriptor| -> u8 {
+            if m.id.eq_ignore_ascii_case(DEFAULT_MODEL_ID) {
+                0
+            } else if m.id.eq_ignore_ascii_case("Wolinet Max")
+                || m.id.eq_ignore_ascii_case("Wolinex Max")
+            {
+                1
+            } else if m.id.eq_ignore_ascii_case(DEFAULT_FAST_MODEL_ID)
+                || m.id.eq_ignore_ascii_case("Wolinet Coder")
+                || m.id.eq_ignore_ascii_case("Wolinex Coder")
+            {
+                2
+            } else if !m.is_agent {
+                3
+            } else {
+                4
+            }
+        };
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| a.display_name.to_ascii_lowercase().cmp(&b.display_name.to_ascii_lowercase()))
+    });
+
+    models
 }
 
 async fn fetch_assigned_models(
@@ -403,11 +610,7 @@ async fn fetch_assigned_models(
     let parsed: ModelsResponse =
         serde_json::from_str(&body).context("failed to parse Lango /v1/models JSON")?;
 
-    Ok(parsed
-        .data
-        .into_iter()
-        .map(WolinetModelDescriptor::from_entry)
-        .collect())
+    Ok(normalize_lango_models(parsed.data))
 }
 
 pub async fn check_lango_health(http_client: &dyn HttpClient) -> Result<bool> {
@@ -1262,5 +1465,38 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn test_normalize_lango_models_filters_and_humanizes() {
+        let raw: ModelsResponse = serde_json::from_str(
+            r#"{
+                "data": [
+                    {"id": "Wolinet Max", "mode": "chat", "supported_endpoints": ["/v1/chat/completions"]},
+                    {"id": "Wolinet Coder", "mode": "chat", "supported_endpoints": ["/v1/chat/completions"]},
+                    {"id": "Wolinet Coder", "mode": "chat", "supported_endpoints": ["/v1/chat/completions"]},
+                    {"id": "Wolinet Embeddings", "mode": "embedding", "supported_endpoints": ["/v1/embeddings"]},
+                    {"id": "Wolinet Pro Video", "mode": "video_generation", "supported_endpoints": ["/v1/videos"]},
+                    {"id": "Wolinet Max Image", "mode": "image_generation", "supported_endpoints": ["/v1/images/generations"]},
+                    {"id": "Wolinet Transcribe", "mode": "audio_transcription", "supported_endpoints": ["/v1/audio/transcriptions"]},
+                    {"id": "agent_wl_coder", "name": "Wolinet Coder Agent", "mode": "chat", "is_agent": true, "supported_endpoints": ["/v1/chat/completions"]},
+                    {"id": "agent_wl_fin_research", "mode": "chat", "is_agent": true, "supported_endpoints": ["/v1/chat/completions"]}
+                ]
+            }"#,
+        )
+        .expect("parse mock /v1/models");
+
+        let models = normalize_lango_models(raw.data);
+        let names: Vec<&str> = models.iter().map(|m| m.display_name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "Wolinet Max",
+                "Wolinet Coder",
+                "Wolinet Coder Agent",
+                "Wolinet Finance Research Agent",
+            ]
+        );
+        assert!(models.iter().all(|m| !m.display_name.contains('_')));
     }
 }

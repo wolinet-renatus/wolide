@@ -1026,6 +1026,13 @@ impl Client {
         try_provider: bool,
         cx: &AsyncApp,
     ) -> Result<()> {
+        // Sovereign Wolide authenticates via WolID OIDC PKCE (`language_models::provider::wolinet`),
+        // not legacy Zed Cloud `/native_app_signin`. Only local/test collab hosts use this flow.
+        let base = self.http_client().base_url();
+        if !base.starts_with("http://127.0.0.1") && !base.starts_with("http://localhost") {
+            return Ok(());
+        }
+
         // Don't try to sign in again if we're already connected to Collab, as it will temporarily disconnect us.
         if self.status().borrow().is_connected() {
             return Ok(());
@@ -1075,6 +1082,11 @@ impl Client {
         try_provider: bool,
         cx: &AsyncApp,
     ) -> ConnectionResult<()> {
+        let base = self.http_client().base_url();
+        if !base.starts_with("http://127.0.0.1") && !base.starts_with("http://localhost") {
+            return ConnectionResult::Result(Ok(()));
+        }
+
         let was_disconnected = match *self.status().borrow() {
             Status::SignedOut | Status::Authenticated => true,
             Status::ConnectionError

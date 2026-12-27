@@ -5176,6 +5176,16 @@ impl Panel for AgentPanel {
         0
     }
 
+    fn starts_open(&self, _window: &Window, cx: &App) -> bool {
+        if !self.enabled(cx) {
+            return false;
+        }
+        self.project
+            .read(cx)
+            .visible_worktrees(cx)
+            .any(|tree| tree.read(cx).root_entry().is_some_and(|e| e.is_dir()))
+    }
+
     fn enabled(&self, cx: &App) -> bool {
         AgentSettings::get_global(cx).enabled(cx)
     }

@@ -388,6 +388,7 @@ impl Render for TitleBar {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(self.render_call_controls(window, cx))
                 .children(self.render_connection_status(status, cx))
+                .child(self.render_layout_controls(cx))
                 .child(self.update_version.clone())
                 .when(TitleBarSettings::get_global(cx).show_user_menu, |this| {
                     this.child(self.render_user_menu_button(cx))
@@ -480,7 +481,10 @@ impl TitleBar {
         );
         subscriptions.push(cx.observe(&user_store, |_a, _, cx| cx.notify()));
         let lm_registry = language_model::LanguageModelRegistry::global(cx);
-        subscriptions.push(cx.observe(&lm_registry, |_, _, cx| cx.notify()));
+        subscriptions.push(cx.subscribe(
+            &lm_registry,
+            |_, _, _: &language_model::Event, cx| cx.notify(),
+        ));
         if let Some(workspace_entity) = workspace.weak_handle().upgrade() {
             subscriptions.push(cx.subscribe(
                 &workspace_entity,
@@ -1226,8 +1230,90 @@ impl TitleBar {
         })
     }
 
+    fn render_layout_controls(&self, cx: &Context<Self>) -> impl IntoElement {
+        let (left_open, bottom_open, right_open) = self
+            .workspace
+            .upgrade()
+            .map(|workspace| {
+                let ws = workspace.read(cx);
+                (
+                    ws.left_dock().read(cx).is_open(),
+                    ws.bottom_dock().read(cx).is_open(),
+                    ws.right_dock().read(cx).is_open(),
+                )
+            })
+            .unwrap_or((false, false, false));
+
+        h_flex()
+            .gap_0p5()
+            .items_center()
+            .child(
+                IconButton::new(
+                    "titlebar-toggle-left-dock",
+                    if left_open {
+                        IconName::ThreadsSidebarLeftOpen
+                    } else {
+                        IconName::ThreadsSidebarLeftClosed
+                    },
+                )
+                .icon_size(IconSize::Small)
+                .icon_color(if left_open {
+                    Color::Default
+                } else {
+                    Color::Muted
+                })
+                .tooltip(Tooltip::text("Toggle Explorer Sidebar"))
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(workspace::ToggleLeftDock), cx);
+                }),
+            )
+            .child(
+                IconButton::new("titlebar-toggle-bottom-dock", IconName::Terminal)
+                    .icon_size(IconSize::Small)
+                    .icon_color(if bottom_open {
+                        Color::Default
+                    } else {
+                        Color::Muted
+                    })
+                    .tooltip(Tooltip::text("Toggle Terminal Panel"))
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(workspace::ToggleBottomDock), cx);
+                    }),
+            )
+            .child(
+                IconButton::new(
+                    "titlebar-toggle-right-dock",
+                    if right_open {
+                        IconName::ThreadsSidebarRightOpen
+                    } else {
+                        IconName::ThreadsSidebarRightClosed
+                    },
+                )
+                .icon_size(IconSize::Small)
+                .icon_color(if right_open {
+                    Color::Default
+                } else {
+                    Color::Muted
+                })
+                .tooltip(Tooltip::text("Toggle Wolide Agent Panel"))
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(workspace::ToggleRightDock), cx);
+                }),
+            )
+    }
+
     pub fn render_user_menu_button(&mut self, cx: &mut Context<Self>) -> impl Element {
         let show_update_button = self.update_version.read(cx).show_update_in_menu_bar();
+
+        let wolinet_provider = language_model::LanguageModelRegistry::read_global(cx)
+            .provider(&language_model::LanguageModelProviderId::new("wolinet"));
+        let is_wolid_signed_in = wolinet_provider
+            .as_ref()
+            .is_some_and(|provider| provider.is_authenticated(cx));
+        let lango_model_count = wolinet_provider
+            .as_ref()
+            .map(|provider| provider.provided_models(cx).len())
+            .unwrap_or(0);
 
         let user_store = self.user_store.clone();
         let workspace = self.workspace.clone();
@@ -1236,7 +1322,7 @@ impl TitleBar {
         let user_avatar = user.as_ref().map(|u| u.avatar_uri.clone());
         let username = user.as_ref().map(|u| u.username.clone());
 
-        let is_signed_in = user.is_some();
+        let is_signed_in = is_wolid_signed_in || user.is_some();
 
         let current_organization = user_store.read(cx).current_organization();
         let business_organization = current_organization
@@ -1254,7 +1340,7 @@ impl TitleBar {
 
         let show_user_picture = TitleBarSettings::get_global(cx).show_user_picture;
 
-        let trigger = if is_signed_in && show_user_picture {
+        let trigger = if user.is_some() && show_user_picture {
             let avatar = user_avatar.map(|avatar| Avatar::new(avatar)).map(|avatar| {
                 if show_update_button {
                     avatar.indicator(
@@ -1282,9 +1368,25 @@ impl TitleBar {
                 )
         } else {
             ButtonLike::new("user-menu")
-                .aria_label("User menu")
+                .aria_label("WolID account & settings menu")
                 .tab_index(0isize)
-                .child(Icon::new(IconName::ChevronDown).size(IconSize::Small))
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            Icon::new(IconName::Settings)
+                                .size(IconSize::Small)
+                                .color(if is_wolid_signed_in {
+                                    Color::Default
+                                } else {
+                                    Color::Muted
+                                }),
+                        )
+                        .when(is_wolid_signed_in, |this| {
+                            this.child(Indicator::dot().color(Color::Success))
+                        }),
+                )
         };
 
         PopoverMenu::new("user-menu")
@@ -1303,7 +1405,33 @@ impl TitleBar {
                 let is_custom = matches!(current_layout, WindowLayout::Custom(_));
 
                 ContextMenu::build(window, cx, |menu, _, _cx| {
-                    menu.when(is_signed_in, |this| {
+                    menu.when(is_wolid_signed_in, |this| {
+                        let status_text = if lango_model_count > 0 {
+                            format!("WolID Connected · {lango_model_count} Lango models")
+                        } else {
+                            "WolID Connected · Lango".to_string()
+                        };
+                        this.custom_entry(
+                            move |_window, _cx| {
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .justify_between()
+                                    .items_center()
+                                    .child(Label::new(status_text.clone()).size(LabelSize::Small))
+                                    .child(Indicator::dot().color(Color::Success))
+                                    .into_any_element()
+                            },
+                            move |_, cx| {
+                                cx.open_url(&zed_urls::account_url(cx));
+                            },
+                        )
+                        .entry("Manage Billing (WolinetPesa)", None, |_, cx| {
+                            cx.open_url("https://wolinetpesa.wolinet.com");
+                        })
+                        .separator()
+                    })
+                    .when(!is_wolid_signed_in && user.is_some(), |this| {
                         let username = username.clone();
                         this.custom_entry(
                             move |_window, _cx| {
@@ -1328,7 +1456,7 @@ impl TitleBar {
                                     .w_full()
                                     .gap_1()
                                     .justify_between()
-                                    .child(Label::new("Restart to update Zed").color(Color::Accent))
+                                    .child(Label::new("Restart to update Wolide").color(Color::Accent))
                                     .child(
                                         Icon::new(IconName::Download)
                                             .size(IconSize::Small)
@@ -1342,7 +1470,7 @@ impl TitleBar {
                         )
                         .separator()
                     })
-                    .when(is_signed_in, |this| {
+                    .when(!organizations.is_empty(), |this| {
                         let mut this = this.header("Organization");
 
                         for (organization, plan) in &organizations {
