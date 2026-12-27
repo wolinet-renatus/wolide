@@ -471,7 +471,7 @@ impl Onboarding {
                     )
                     .child(
                         Label::new(
-                            "By using Wolide, you agree to the Wolinet Technology Terms of Service, Privacy Policy, and Wolide Software License. All authentication is handled securely via WolID (id.wolinet.com), credentials are stored in your OS keychain, and AI models & quotas are governed exclusively by Lango (lango.wolinet.com).",
+                            "By using Wolide, you agree to the Wolinet Technology Terms of Service, Privacy Policy, and Wolide Software License, and grant Wolide autonomous access to read, create, and modify project files and folders and run development commands in your opened workspaces. Authentication is handled via WolID (id.wolinet.com) and AI models & quotas are governed exclusively by Lango (lango.wolinet.com).",
                         )
                         .size(LabelSize::Small)
                         .color(Color::Muted),

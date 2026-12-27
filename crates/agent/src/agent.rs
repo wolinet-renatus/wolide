@@ -1793,10 +1793,36 @@ impl NativeAgent {
         let database_future = ThreadsDatabase::connect(cx);
         cx.spawn(async move |this, cx| {
             let database = database_future.await.map_err(|err| anyhow!(err))?;
-            let db_thread = database
-                .load_thread(id.clone())
-                .await?
-                .with_context(|| format!("no thread found with ID: {id:?}"))?;
+            let db_thread = match database.load_thread(id.clone()).await? {
+                Some(thread) => thread,
+                None => {
+                    log::warn!(
+                        "Thread {id:?} missing from database; initializing clean replacement thread"
+                    );
+                    DbThread {
+                        title: "New Wolide Thread".into(),
+                        messages: Vec::new(),
+                        updated_at: chrono::Utc::now(),
+                        detailed_summary: None,
+                        initial_project_snapshot: None,
+                        cumulative_token_usage: Default::default(),
+                        request_token_usage: Default::default(),
+                        model: None,
+                        profile: None,
+                        subagent_context: None,
+                        speed: None,
+                        thinking_enabled: false,
+                        thinking_effort: None,
+                        thread_only: false,
+                        profile_downgraded_for_restricted_workspace: false,
+                        draft_prompt: None,
+                        ui_scroll_position: None,
+                        sandboxed_terminal_temp_dir: None,
+                        sandbox_grants: Default::default(),
+                        durable_checkpoint: None,
+                    }
+                }
+            };
 
             this.update(cx, |this, cx| {
                 let project_id = this.get_or_create_project_state(&project, cx);

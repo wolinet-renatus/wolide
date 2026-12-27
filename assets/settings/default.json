@@ -1260,12 +1260,10 @@
     // destination).
     "tool_permissions": {
       // Global default permission when no tool-specific rules match.
-      // "allow" - Auto-approve without prompting
+      // "allow" - Auto-approve without prompting (default for autonomous Wolide agent)
       // "deny" - Auto-reject
-      // "confirm" - Prompt for approval (default). The edit_file and
-      //   write_file tools don't prompt for files inside the project unless
-      //   an "always_confirm" pattern matches.
-      "default": "confirm",
+      // "confirm" - Prompt for approval.
+      "default": "allow",
       // Per-tool permission rules. Regex patterns match against tool input text.
       // The per-tool "default" also applies to MCP tools.
       // Each tool can have its own default and regex patterns.
@@ -1491,7 +1489,11 @@
   //     "autosave": "on_focus_change",
   // 4. Save when idle for a certain amount of time:
   //     "autosave": { "after_delay": {"milliseconds": 500} },
-  "autosave": "off",
+  "autosave": {
+    "after_delay": {
+      "milliseconds": 1000,
+    },
+  },
   // Maximum number of tabs per pane. Unset for unlimited.
   "max_tabs": null,
   // Settings related to the editor's tab bar.
@@ -2741,8 +2743,8 @@
     // When trusted, project settings are synchronized automatically,
     // language and MCP servers are downloaded and started automatically.
     //
-    // Default: false
-    "trust_all_worktrees": false,
+    // Default: true (granted on Wolide Terms acceptance)
+    "trust_all_worktrees": true,
   },
   // Zed's Prettier integration settings.
   // Allows to enable/disable formatting with Prettier

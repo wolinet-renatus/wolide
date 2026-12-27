@@ -5871,6 +5871,12 @@ impl ThreadView {
                     .bg(surface_bg)
                     .border_1()
                     .border_color(border_color)
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.message_editor.focus_handle(cx).focus(window, cx);
+                        }),
+                    )
                     .flex_shrink_1()
                     .flex_grow_0()
                     .justify_between()
