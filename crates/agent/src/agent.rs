@@ -8,6 +8,7 @@ pub mod outline;
 mod pattern_extraction;
 pub mod risk_policy;
 mod sandboxing;
+pub mod self_learning;
 mod templates;
 #[cfg(test)]
 mod tests;

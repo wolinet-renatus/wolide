@@ -50,6 +50,7 @@ struct TelemetryState {
     installation_id: Option<Arc<str>>, // Per app installation (different for dev, nightly, preview, and stable)
     session_id: Option<String>,        // Per app launch
     metrics_id: Option<Arc<str>>,      // Per logged-in user
+    auth_token: Option<String>,        // Optional Wolinet bearer token for Lango telemetry ingestion
     release_channel: Option<ReleaseChannel>,
     architecture: &'static str,
     events_queue: Vec<EventWrapper>,
@@ -241,6 +242,10 @@ impl Telemetry {
             installation_id: None,
             session_id: None,
             metrics_id: None,
+            auth_token: env::var("WOLINET_API_KEY")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             events_queue: Vec::new(),
             flush_events_task: None,
             log_file: None,
@@ -656,31 +661,47 @@ impl Telemetry {
         self.state.lock().is_staff
     }
 
+    pub fn set_auth_token(self: &Arc<Self>, token: Option<String>) {
+        let cleaned = token
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        self.state.lock().auth_token = cleaned;
+    }
+
     fn build_request(
         self: &Arc<Self>,
         // We take in the JSON bytes buffer so we can reuse the existing allocation.
         mut json_bytes: Vec<u8>,
         event_request: &EventRequestBody,
+        auth_token: Option<&str>,
     ) -> Result<Request<AsyncBody>> {
         json_bytes.clear();
         serde_json::to_writer(&mut json_bytes, event_request)?;
 
         let checksum = calculate_json_checksum(&json_bytes).unwrap_or_default();
 
-        Ok(Request::builder()
+        let mut builder = Request::builder()
             .method(Method::POST)
             .uri(
                 self.http_client
-                    .build_api_url("/telemetry/events", &[])?
+                    .build_api_url("/v1/telemetry/events", &[])?
                     .as_ref(),
             )
             .header("Content-Type", "application/json")
-            .header("x-zed-checksum", checksum)
-            .body(json_bytes.into())?)
+            .header("X-Wolide-Version", &event_request.app_version)
+            .header("X-Wolide-OS", &event_request.os_name)
+            .header("X-Wolide-Arch", &event_request.architecture)
+            .header("x-wolide-checksum", checksum);
+
+        if let Some(token) = auth_token {
+            builder = builder.header("Authorization", format!("Bearer {token}"));
+        }
+
+        Ok(builder.body(json_bytes.into())?)
     }
 
     pub async fn flush_events_inner(self: &Arc<Self>) -> Result<()> {
-        let (_json_bytes, _request_body) = {
+        let (json_bytes, request_body, should_upload, auth_token) = {
             let mut state = self.state.lock();
             state.first_event_date_time = None;
             let events = mem::take(&mut state.events_queue);
@@ -699,6 +720,10 @@ impl Telemetry {
                     file.write_all(b"\n")?;
                 }
             }
+
+            let should_upload =
+                !cfg!(test) && (state.settings.metrics || state.settings.diagnostics);
+            let auth_token = state.auth_token.clone();
 
             (
                 json_bytes,
@@ -719,10 +744,20 @@ impl Telemetry {
                         .map(|channel| channel.display_name().to_owned()),
                     events,
                 },
+                should_upload,
+                auth_token,
             )
         };
 
-        // External telemetry upload is disabled in Wolide; events are only written to the local log file if configured.
+        if should_upload {
+            let request = self.build_request(json_bytes, &request_body, auth_token.as_deref())?;
+            // Best-effort async delivery to https://lango.wolinet.com/v1/telemetry/events;
+            // never surface network/endpoint errors to the user or block editor responsiveness.
+            if let Err(error) = self.http_client.send(request).await {
+                log::debug!("Wolide analytics flush skipped (offline or unavailable): {error:#}");
+            }
+        }
+
         anyhow::Ok(())
     }
 

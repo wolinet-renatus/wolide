@@ -12,6 +12,7 @@ use release_channel::{AppCommitSha, ReleaseChannel};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use settings::{RegisterSetting, Settings, SettingsStore};
+use sha2::{Digest as _, Sha256};
 use smol::fs::File;
 use smol::{
     fs,
@@ -34,6 +35,7 @@ use workspace::Workspace;
 pub use zed_actions::auto_update::Check;
 
 const SHOULD_SHOW_UPDATE_NOTIFICATION_KEY: &str = "auto-updater-should-show-updated-notification";
+const INSTALLED_RELEASE_SHA256_KEY: &str = "auto-updater-installed-release-sha256";
 
 #[derive(Debug)]
 struct MissingDependencyError(String);
@@ -45,8 +47,8 @@ impl std::fmt::Display for MissingDependencyError {
 }
 
 impl std::error::Error for MissingDependencyError {}
-const POLL_INTERVAL: Duration = Duration::from_secs(60 * 60);
-const NIGHTLY_POLL_INTERVAL: Duration = Duration::from_secs(15 * 60);
+const POLL_INTERVAL: Duration = Duration::from_secs(15 * 60);
+const NIGHTLY_POLL_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const REMOTE_SERVER_CACHE_LIMIT: usize = 5;
 
 #[cfg(target_os = "linux")]
@@ -192,6 +194,10 @@ pub struct AutoUpdater {
 pub struct ReleaseAsset {
     pub version: String,
     pub url: String,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default)]
+    pub published_at: Option<String>,
 }
 
 struct MacOsUnmounter<'a> {
@@ -342,17 +348,24 @@ pub fn check(_: &Check, window: &mut Window, cx: &mut App) {
 }
 
 pub const WOLIDE_RELEASE_BASE_URL: &str = "https://releases.wolinet.com/wolide";
+pub const WOLIDE_WEBSITE_LATEST_URL: &str = "https://wolide.wolinet.com/api/releases/latest.json";
 
 pub fn wolide_latest_manifest_url(release_channel: ReleaseChannel) -> String {
-    format!(
-        "{WOLIDE_RELEASE_BASE_URL}/{}/latest.json",
-        release_channel.dev_name()
-    )
+    if matches!(release_channel, ReleaseChannel::Stable) {
+        WOLIDE_WEBSITE_LATEST_URL.to_string()
+    } else {
+        format!(
+            "{WOLIDE_RELEASE_BASE_URL}/{}/latest.json",
+            release_channel.dev_name()
+        )
+    }
 }
 
 #[derive(Deserialize)]
 struct WolideManifest {
     version: String,
+    #[serde(default)]
+    published_at: Option<String>,
     assets: Vec<WolideManifestAsset>,
 }
 
@@ -361,8 +374,44 @@ struct WolideManifestAsset {
     path: String,
     url: String,
     #[serde(default)]
-    #[allow(dead_code)]
     sha256: Option<String>,
+}
+
+fn select_wolide_asset<'a>(
+    assets: &'a [WolideManifestAsset],
+    os: &str,
+    arch: &str,
+    asset: &str,
+) -> Option<&'a WolideManifestAsset> {
+    let lower_arch = arch.to_ascii_lowercase();
+    match os {
+        "macos" => assets
+            .iter()
+            .find(|e| e.path.ends_with(".dmg") && e.path.to_ascii_lowercase().contains("universal"))
+            .or_else(|| {
+                assets
+                    .iter()
+                    .find(|e| e.path.ends_with(".dmg") && e.path.to_ascii_lowercase().contains(&lower_arch))
+            })
+            .or_else(|| assets.iter().find(|e| e.path.ends_with(".dmg"))),
+        "windows" => assets
+            .iter()
+            .find(|e| e.path.ends_with(".exe") && e.path.to_ascii_lowercase().contains(&lower_arch))
+            .or_else(|| assets.iter().find(|e| e.path.ends_with(".exe"))),
+        "linux" => assets
+            .iter()
+            .find(|e| {
+                e.path.ends_with(".tar.gz")
+                    && e.path.to_ascii_lowercase().contains("linux")
+                    && e.path.to_ascii_lowercase().contains(&lower_arch)
+            })
+            .or_else(|| assets.iter().find(|e| e.path.ends_with(".tar.gz"))),
+        _ => assets
+            .iter()
+            .find(|e| e.path.contains(arch) && e.path.contains(asset))
+            .or_else(|| assets.iter().find(|e| e.path.contains(arch)))
+            .or_else(|| assets.first()),
+    }
 }
 
 pub fn release_notes_url(cx: &mut App) -> Option<String> {
@@ -694,23 +743,34 @@ impl AutoUpdater {
         release_channel: ReleaseChannel,
         _version: Option<Version>,
         asset: &str,
-        _os: &str,
+        os: &str,
         arch: &str,
         cx: &mut AsyncApp,
     ) -> Result<ReleaseAsset> {
         let client = this.read_with(cx, |this, _| this.client.clone());
         let http_client = client.http_client();
-        let manifest_url = wolide_latest_manifest_url(release_channel);
+        let primary_url = wolide_latest_manifest_url(release_channel);
+        let fallback_url = format!(
+            "{WOLIDE_RELEASE_BASE_URL}/{}/latest.json",
+            release_channel.dev_name()
+        );
 
-        let mut response = http_client
-            .get(&manifest_url, Default::default(), true)
-            .await?;
+        let mut response = match http_client.get(&primary_url, Default::default(), true).await {
+            Ok(resp) if resp.status().is_success() => resp,
+            _ if primary_url != fallback_url => {
+                http_client
+                    .get(&fallback_url, Default::default(), true)
+                    .await?
+            }
+            Err(err) => return Err(err),
+            Ok(resp) => resp,
+        };
         let mut body = Vec::new();
         response.body_mut().read_to_end(&mut body).await?;
 
         anyhow::ensure!(
             response.status().is_success(),
-            "failed to fetch Wolide release manifest from {manifest_url}: {:?}",
+            "failed to fetch Wolide release manifest from {primary_url}: {:?}",
             String::from_utf8_lossy(&body),
         );
 
@@ -721,17 +781,15 @@ impl AutoUpdater {
             )
         })?;
 
-        let selected = manifest
-            .assets
-            .iter()
-            .find(|entry| entry.path.contains(arch) && entry.path.contains(asset))
-            .or_else(|| manifest.assets.iter().find(|entry| entry.path.contains(arch)))
-            .or_else(|| manifest.assets.first())
-            .with_context(|| format!("no matching asset for arch={arch}, asset={asset} in {manifest_url}"))?;
+        let selected = select_wolide_asset(&manifest.assets, os, arch, asset).with_context(|| {
+            format!("no matching Wolide asset for os={os}, arch={arch} in {primary_url}")
+        })?;
 
         Ok(ReleaseAsset {
             version: manifest.version,
             url: selected.url.clone(),
+            sha256: selected.sha256.clone(),
+            published_at: manifest.published_at,
         })
     }
 
@@ -750,21 +808,74 @@ impl AutoUpdater {
 
         this.update(cx, |this, cx| {
             this.status = AutoUpdateStatus::Checking;
-            log::info!("Auto Update: checking for updates");
+            log::info!("Auto Update: checking Wolide release manifest for updates");
             cx.notify();
         });
 
         let fetched_release_data =
             Self::get_release_asset(&this, release_channel, None, "wolide", OS, ARCH, cx).await?;
-        let fetched_version = fetched_release_data.clone().version;
+        let fetched_version = fetched_release_data.version.clone();
+        let fetched_sha256 = fetched_release_data.sha256.clone();
+        let fetched_published_at = fetched_release_data.published_at.clone();
         let app_commit_sha = Ok(cx.update(|cx| AppCommitSha::try_global(cx).map(|sha| sha.full())));
-        let newer_version = Self::check_if_fetched_version_is_newer(
+        let mut newer_version = Self::check_if_fetched_version_is_newer(
             release_channel,
             app_commit_sha,
             installed_version,
-            fetched_version,
+            fetched_version.clone(),
             previous_status.clone(),
         )?;
+
+        // Also detect new website/R2 builds for the same semantic version by comparing
+        // the asset SHA-256 and `published_at` timestamp against the installed binary.
+        if newer_version.is_none()
+            && !cfg!(test)
+            && let Some(remote_sha) = fetched_sha256.as_deref()
+        {
+            let kvp = cx.update(|cx| KeyValueStore::global(cx));
+            let recorded_sha = kvp
+                .read_kvp(INSTALLED_RELEASE_SHA256_KEY)
+                .ok()
+                .flatten();
+
+            let published_newer_than_exe = fetched_published_at
+                .as_deref()
+                .and_then(|ts| chrono::DateTime::parse_from_rfc3339(ts).ok())
+                .map(|dt| dt.with_timezone(&chrono::Utc))
+                .and_then(|published_utc| {
+                    let exe_mtime = std::env::current_exe()
+                        .ok()
+                        .and_then(|p| std::fs::metadata(p).ok())
+                        .and_then(|m| m.modified().ok())?;
+                    let exe_utc: chrono::DateTime<chrono::Utc> = exe_mtime.into();
+                    Some(published_utc > exe_utc + chrono::Duration::minutes(5))
+                })
+                .unwrap_or(false);
+
+            let sha_changed = match recorded_sha.as_deref() {
+                Some(stored) => stored != remote_sha,
+                None => published_newer_than_exe,
+            };
+
+            if sha_changed {
+                if let Ok(parsed) = fetched_version.parse::<Version>() {
+                    log::info!(
+                        "Auto Update: detected fresh Wolide build (version={}, sha256={})",
+                        parsed,
+                        remote_sha
+                    );
+                    newer_version = Some(parsed);
+                }
+            } else if recorded_sha.is_none() {
+                let remote_sha_owned = remote_sha.to_string();
+                cx.background_spawn(async move {
+                    let _ = kvp
+                        .write_kvp(INSTALLED_RELEASE_SHA256_KEY.to_string(), remote_sha_owned)
+                        .await;
+                })
+                .detach();
+            }
+        }
 
         let Some(newer_version) = newer_version else {
             this.update(cx, |this, cx| {
@@ -852,6 +963,23 @@ impl AutoUpdater {
             cx.update(|cx| cx.set_restart_path(new_binary_path));
         }
 
+        if let Some(remote_sha) = fetched_sha256 {
+            let kvp = cx.update(|cx| KeyValueStore::global(cx));
+            cx.background_spawn(async move {
+                let _ = kvp
+                    .write_kvp(INSTALLED_RELEASE_SHA256_KEY.to_string(), remote_sha)
+                    .await;
+            })
+            .detach();
+        }
+
+        telemetry::event!(
+            "Wolide Auto Update Installed",
+            version = newer_version.to_string(),
+            os = OS,
+            arch = ARCH,
+        );
+
         this.update(cx, |this, cx| {
             this.set_should_show_update_notification(true, cx)
                 .detach_and_log_err(cx);
@@ -920,9 +1048,9 @@ impl AutoUpdater {
 
     async fn target_path(installer_dir: &InstallerDir) -> Result<PathBuf> {
         let filename = match OS {
-            "macos" => anyhow::Ok("Zed.dmg"),
-            "linux" => Ok("zed.tar.gz"),
-            "windows" => Ok("Zed.exe"),
+            "macos" => anyhow::Ok("Wolide.dmg"),
+            "linux" => Ok("wolide.tar.gz"),
+            "windows" => Ok("Wolide-Setup.exe"),
             unsupported_os => anyhow::bail!("not supported: {unsupported_os}"),
         }?;
 
@@ -1095,6 +1223,7 @@ async fn download_release(
 
     let mut downloaded_bytes: u64 = 0;
     let mut last_reported_percent: Option<u8> = None;
+    let mut hasher = Sha256::new();
     let mut buffer = [0u8; 8192];
     let body = response.body_mut();
     loop {
@@ -1103,6 +1232,7 @@ async fn download_release(
             break;
         }
         target_file.write_all(&buffer[..bytes_read]).await?;
+        hasher.update(&buffer[..bytes_read]);
         downloaded_bytes += bytes_read as u64;
 
         if let Some(total_bytes) = total_bytes {
@@ -1116,10 +1246,19 @@ async fn download_release(
         }
     }
     target_file.flush().await?;
+
+    if let Some(expected_sha) = release.sha256.as_deref().map(str::trim).filter(|s| s.len() == 64) {
+        let actual_sha = format!("{:x}", hasher.finalize());
+        anyhow::ensure!(
+            actual_sha.eq_ignore_ascii_case(expected_sha),
+            "downloaded update integrity check failed (expected sha256 {expected_sha}, got {actual_sha})"
+        );
+    }
+
     if total_bytes.is_some() && last_reported_percent != Some(100) {
         on_progress(Some(1.0));
     }
-    log::info!("downloaded update. path:{:?}", target_path);
+    log::info!("downloaded and verified update. path:{:?}", target_path);
 
     Ok(())
 }
@@ -1132,7 +1271,7 @@ async fn install_release_linux(
 ) -> Result<Option<PathBuf>> {
     let home_dir = PathBuf::from(env::var("HOME").context("no HOME env var set")?);
 
-    let extracted = temp_dir.path().join("zed");
+    let extracted = temp_dir.path().join("wolide");
     fs::create_dir_all(&extracted)
         .await
         .context("failed to create directory into which to extract update")?;
@@ -1145,7 +1284,7 @@ async fn install_release_linux(
     let output = cmd
         .output()
         .await
-        .with_context(|| "failed to extract: {cmd}")?;
+        .with_context(|| "failed to extract update archive")?;
 
     anyhow::ensure!(
         output.status.success(),
@@ -1155,18 +1294,56 @@ async fn install_release_linux(
         String::from_utf8_lossy(&output.stderr)
     );
 
+    // Locate extracted Wolide binary (`wolide-*/bin/wolide`) and atomically install it.
+    let mut entries = fs::read_dir(&extracted).await?;
+    let mut wolide_bin: Option<PathBuf> = None;
+    while let Some(entry) = entries.next().await {
+        let entry = entry?;
+        let candidate = entry.path().join("bin").join("wolide");
+        if candidate.is_file() {
+            wolide_bin = Some(candidate);
+            break;
+        }
+    }
+
+    if let Some(src_bin) = wolide_bin {
+        let dest_bin = if running_app_path
+            .parent()
+            .is_some_and(|p| p.exists())
+        {
+            running_app_path.clone()
+        } else {
+            let local_bin = home_dir.join(".local").join("bin");
+            fs::create_dir_all(&local_bin).await?;
+            local_bin.join("wolide")
+        };
+
+        let staged = dest_bin.with_extension("new");
+        fs::copy(&src_bin, &staged)
+            .await
+            .with_context(|| format!("failed to stage Wolide binary at {:?}", staged))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mut perms = std::fs::metadata(&staged)?.permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&staged, perms)?;
+        }
+        fs::rename(&staged, &dest_bin)
+            .await
+            .with_context(|| format!("failed to replace Wolide binary at {:?}", dest_bin))?;
+        return Ok(Some(dest_bin));
+    }
+
     let suffix = if channel != "stable" {
         format!("-{}", channel)
     } else {
         String::default()
     };
     let app_folder_name = format!("zed{}.app", suffix);
-
     let from = extracted.join(&app_folder_name);
     let mut to = home_dir.join(".local");
-
     let expected_suffix = format!("{}/libexec/zed-editor", app_folder_name);
-
     if let Some(prefix) = running_app_path
         .to_str()
         .and_then(|str| str.strip_suffix(&expected_suffix))
@@ -1179,11 +1356,11 @@ async fn install_release_linux(
     let output = cmd
         .output()
         .await
-        .with_context(|| "failed to rsync: {cmd}")?;
+        .with_context(|| "failed to rsync update")?;
 
     anyhow::ensure!(
         output.status.success(),
-        "failed to copy Zed update from {:?} to {:?}: {:?}",
+        "failed to copy Wolide update from {:?} to {:?}: {:?}",
         from,
         to,
         String::from_utf8_lossy(&output.stderr)
@@ -1202,23 +1379,23 @@ async fn install_release_macos(
         .file_name()
         .with_context(|| format!("invalid running app path {running_app_path:?}"))?;
 
-    let mount_path = temp_dir.path().join("Zed");
-    let mut mounted_app_path: OsString = mount_path.join(running_app_filename).into();
+    let mount_path = temp_dir.path().join("wolide_mount");
+    fs::create_dir_all(&mount_path)
+        .await
+        .context("failed to create macOS mountpoint")?;
 
-    mounted_app_path.push("/");
     let mut cmd = new_command("hdiutil");
-    cmd.args(["attach", "-nobrowse"])
-        .arg(&downloaded_dmg)
-        .arg("-mountroot")
-        .arg(temp_dir.path());
+    cmd.args(["attach", "-nobrowse", "-readonly", "-mountpoint"])
+        .arg(&mount_path)
+        .arg(&downloaded_dmg);
     let output = cmd
         .output()
         .await
-        .with_context(|| "failed to mount: {cmd}")?;
+        .with_context(|| "failed to mount Wolide DMG")?;
 
     anyhow::ensure!(
         output.status.success(),
-        "failed to mount: {:?}",
+        "failed to mount Wolide DMG: {:?}",
         String::from_utf8_lossy(&output.stderr)
     );
 
@@ -1226,6 +1403,14 @@ async fn install_release_macos(
         mount_path: mount_path.clone(),
         background_executor,
     };
+
+    let candidate_app = if mount_path.join("Wolide.app").is_dir() {
+        mount_path.join("Wolide.app")
+    } else {
+        mount_path.join(running_app_filename)
+    };
+    let mut mounted_app_path: OsString = candidate_app.into();
+    mounted_app_path.push("/");
 
     let mut cmd = new_command("rsync");
     cmd.args(["-av", "--delete", "--exclude", "Icon?"])
@@ -1237,13 +1422,20 @@ async fn install_release_macos(
     // can be deleted once this function returns.
     unmounter.unmount().await;
 
-    let output = rsync_output.with_context(|| "failed to rsync: {cmd}")?;
+    let output = rsync_output.with_context(|| "failed to rsync Wolide.app")?;
 
     anyhow::ensure!(
         output.status.success(),
-        "failed to copy app: {:?}",
+        "failed to copy updated Wolide.app: {:?}",
         String::from_utf8_lossy(&output.stderr)
     );
+
+    // Clear quarantine flag so macOS relaunches the updated app cleanly.
+    let _ = new_command("xattr")
+        .args(["-dr", "com.apple.quarantine"])
+        .arg(&running_app_path)
+        .output()
+        .await;
 
     Ok(None)
 }
@@ -1310,24 +1502,20 @@ async fn cleanup_windows() -> Result<()> {
 
 async fn install_release_windows(downloaded_installer: &Path) -> Result<Option<PathBuf>> {
     let mut cmd = new_command(downloaded_installer);
-    cmd.arg("/verysilent")
-        .arg("/update=true")
-        .arg("/MERGETASKS=!desktopicon");
+    cmd.args([
+        "/VERYSILENT",
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        "/CLOSEAPPLICATIONS",
+        "/RESTARTAPPLICATIONS",
+    ]);
     let output = cmd.output().await?;
     anyhow::ensure!(
         output.status.success(),
-        "failed to start installer: {:?}",
+        "failed to run Wolide Windows installer: {:?}",
         String::from_utf8_lossy(&output.stderr)
     );
-    // We return the path to the update helper program, because it will
-    // perform the final steps of the update process, copying the new binary,
-    // deleting the old one, and launching the new binary.
-    let helper_path = std::env::current_exe()?
-        .parent()
-        .context("No parent dir for Zed.exe")?
-        .join("tools")
-        .join("auto_update_helper.exe");
-    Ok(Some(helper_path))
+    Ok(None)
 }
 
 pub async fn finalize_auto_update_on_quit() {

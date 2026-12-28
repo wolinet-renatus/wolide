@@ -2847,6 +2847,11 @@ impl Thread {
         content: Arc<[UserMessageContent]>,
         cx: &mut Context<Self>,
     ) {
+        for part in content.iter() {
+            if let UserMessageContent::Text(text) = part {
+                crate::self_learning::observe_user_message(text);
+            }
+        }
         let message = Arc::new(Message::User(UserMessage {
             id: id.clone(),
             content,
@@ -4186,6 +4191,16 @@ impl Thread {
                 Err(output) => (true, output),
             };
 
+            let output_preview = output
+                .llm_output
+                .iter()
+                .find_map(|part| match part {
+                    LanguageModelToolResultContent::Text(text) => Some(text.as_ref()),
+                    LanguageModelToolResultContent::Image(_) => None,
+                })
+                .unwrap_or("");
+            crate::self_learning::observe_tool_outcome(&tool_name, is_error, output_preview);
+
             (
                 owning_message_ix,
                 LanguageModelToolResult {
@@ -4840,6 +4855,7 @@ impl Thread {
             is_linux: cfg!(target_os = "linux"),
             is_windows: cfg!(target_os = "windows"),
             shell: crate::sandboxing::terminal_shell_name(self.project.read(cx), cx),
+            self_learning_playbook: crate::self_learning::render_playbook(),
         }
         .render(&self.templates)
         .context("failed to build system prompt")

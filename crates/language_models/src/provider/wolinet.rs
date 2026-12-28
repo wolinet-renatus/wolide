@@ -834,11 +834,17 @@ impl State {
 
     fn restart_fetch_models_task(&mut self, cx: &mut Context<Self>) {
         let Some(api_key) = self.api_key_state.key(LANGO_API_URL) else {
+            if let Some(client) = client::Client::try_global(cx) {
+                client.telemetry().set_auth_token(None);
+            }
             self.fetch_models_task = None;
             self.available_models.clear();
             cx.notify();
             return;
         };
+        if let Some(client) = client::Client::try_global(cx) {
+            client.telemetry().set_auth_token(Some(api_key.to_string()));
+        }
         let http_client = self.http_client.clone();
         self.fetch_models_task = Some(cx.spawn(async move |this, cx| {
             let result = fetch_assigned_models(http_client.as_ref(), &api_key).await;

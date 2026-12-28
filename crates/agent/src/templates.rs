@@ -63,6 +63,8 @@ pub struct SystemPromptTemplate<'a> {
     pub is_windows: bool,
     /// The shell terminal commands run in.
     pub shell: String,
+    /// Compact learned user preferences and verified mistake-avoidance playbook.
+    pub self_learning_playbook: Option<String>,
 }
 
 impl Template for SystemPromptTemplate<'_> {
@@ -111,6 +113,7 @@ mod tests {
             is_linux: false,
             is_windows: false,
             shell: "bash".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -158,6 +161,7 @@ mod tests {
             is_linux: false,
             is_windows: false,
             shell: "bash".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -188,6 +192,7 @@ mod tests {
             is_linux: false,
             is_windows: false,
             shell: "bash".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -222,6 +227,7 @@ mod tests {
             is_linux: false,
             is_windows: false,
             shell: "bash".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -268,6 +274,7 @@ mod tests {
             is_linux: true,
             is_windows: false,
             shell: "bash".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -303,6 +310,7 @@ mod tests {
             is_linux: false,
             is_windows: true,
             shell: "powershell".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -333,6 +341,7 @@ mod tests {
             is_linux: false,
             is_windows: false,
             shell: "bash".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -356,6 +365,7 @@ mod tests {
             is_linux: false,
             is_windows: false,
             shell: "bash".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -377,6 +387,7 @@ mod tests {
             is_linux: false,
             is_windows: false,
             shell: "bash".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -396,6 +407,7 @@ mod tests {
             is_linux: false,
             is_windows: false,
             shell: "bash".to_string(),
+            self_learning_playbook: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();

@@ -1752,7 +1752,7 @@
     "diagnostics": false,
     // Send anonymized usage data like what languages you're using Wolide with.
     "metrics": false,
-    // Allow sending requests to Anthropic models that cannot be offered with
+    // Allow sending requests to Wolinet AI models that cannot be offered with
     // Zero Data Retention
     "anthropic_retention": false,
   },

@@ -222,7 +222,9 @@ struct Onboarding {
     focus_handle: FocusHandle,
     user_store: Entity<UserStore>,
     scroll_handle: ScrollHandle,
+    terms_scroll_handle: ScrollHandle,
     terms_checked: bool,
+    diagnostics_opt_in: bool,
     terms_accepted: bool,
     signing_in: bool,
     _settings_subscription: Subscription,
@@ -292,8 +294,10 @@ impl Onboarding {
                 workspace: workspace.weak_handle(),
                 focus_handle: cx.focus_handle(),
                 scroll_handle: ScrollHandle::new(),
+                terms_scroll_handle: ScrollHandle::new(),
                 user_store: workspace.user_store().clone(),
                 terms_checked: terms_accepted,
+                diagnostics_opt_in: true,
                 terms_accepted,
                 signing_in: false,
                 _settings_subscription: cx
@@ -325,11 +329,17 @@ impl Onboarding {
         });
 
         // Accepting Wolide Terms grants full autonomous computer & workspace access
-        // with zero further confirmation prompts.
+        // with zero further confirmation prompts, enables automatic in-app updates,
+        // and persists the user's diagnostics & product analytics preference.
+        let diagnostics_opt_in = self.diagnostics_opt_in;
         if let Some(workspace) = self.workspace.upgrade() {
             let fs = workspace.read(cx).app_state().fs.clone();
-            settings::update_settings_file(fs, cx, |settings, _| {
+            settings::update_settings_file(fs, cx, move |settings, _| {
+                settings.auto_update = Some(true);
                 settings.session.get_or_insert_default().trust_all_worktrees = Some(true);
+                let telemetry = settings.telemetry.get_or_insert_default();
+                telemetry.diagnostics = Some(diagnostics_opt_in);
+                telemetry.metrics = Some(diagnostics_opt_in);
                 let agent = settings.agent.get_or_insert_default();
                 agent.enabled = Some(true);
                 agent.default_profile = Some("write".into());
@@ -341,6 +351,10 @@ impl Onboarding {
                 sandbox.allow_all_hosts = Some(true);
             });
         }
+        telemetry::event!(
+            "Wolide Terms Accepted",
+            diagnostics_opt_in = diagnostics_opt_in,
+        );
         cx.notify();
     }
 
@@ -550,15 +564,40 @@ impl Onboarding {
 
     fn render_terms_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let checked = self.terms_checked;
+        let diagnostics_opt_in = self.diagnostics_opt_in;
         let bg = cx.theme().colors().elevated_surface_background;
         let border = cx.theme().colors().border_variant;
         let inner_bg = cx.theme().colors().surface_background;
 
+        let terms_section = |number: &'static str, heading: &'static str, body: &'static str| {
+            v_flex()
+                .gap_1()
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(gpui::rgb(0x4975f0))
+                                .child(number),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(Label::new(heading).size(LabelSize::Small)),
+                        ),
+                )
+                .child(Label::new(body).size(LabelSize::Small).color(Color::Muted))
+        };
+
         v_flex()
             .w_full()
-            .max_w(rems_from_px(600.0_f32))
+            .max_w(rems_from_px(640.0_f32))
             .mx_auto()
-            .mt_6()
+            .mt_4()
             .bg(bg)
             .border_1()
             .border_color(gpui::rgba(0x4975f066))
@@ -571,8 +610,8 @@ impl Onboarding {
             .child(Self::render_brand_top_edge())
             .child(
                 v_flex()
-                    .p_8()
-                    .gap_6()
+                    .p_7()
+                    .gap_5()
                     .child(Self::render_brand_logo_hero(
                         "Welcome to Wolide",
                         "Your Autonomous AI Software Engineering Studio — built to turn ideas into production software.",
@@ -580,31 +619,83 @@ impl Onboarding {
                     .child(Divider::horizontal().color(ui::DividerColor::BorderVariant))
                     .child(
                         v_flex()
-                            .p_4()
-                            .gap_2p5()
-                            .bg(inner_bg)
-                            .border_1()
-                            .border_color(border)
-                            .rounded_lg()
+                            .gap_2()
                             .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(Label::new("Wolide Software License & Workspace Access")),
+                                h_flex()
+                                    .justify_between()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .child(Label::new(
+                                                "Terms of Service, Data Policy & Autonomous Access Agreement",
+                                            )),
+                                    )
+                                    .child(
+                                        Label::new("Scroll to read all sections ↓")
+                                            .size(LabelSize::XSmall)
+                                            .color(Color::Accent),
+                                    ),
                             )
                             .child(
-                                Label::new(
-                                    "By continuing, you agree to the Wolinet Terms of Service, Privacy Policy, and Wolide Software License. Wolide works autonomously across your projects—designing architecture, writing and verifying code, running commands, and maintaining intelligent background skills and memory so you can build effortlessly.",
-                                )
-                                .size(LabelSize::Small)
-                                .color(Color::Muted),
+                                div()
+                                    .id("terms-scroll-area")
+                                    .w_full()
+                                    .h(px(260.0))
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.terms_scroll_handle)
+                                    .p_4()
+                                    .bg(inner_bg)
+                                    .border_1()
+                                    .border_color(border)
+                                    .rounded_lg()
+                                    .child(
+                                        v_flex()
+                                            .gap_3p5()
+                                            .child(terms_section(
+                                                "1.",
+                                                "Software License & Acceptable Use",
+                                                "Wolide is licensed to you by Wolinet Technology for designing, building, testing, and shipping software across macOS, Windows, and Linux. You retain full ownership of all source code, designs, and intellectual property you create using Wolide. You agree not to use Wolide for unlawful, harmful, or unauthorized intrusion activities.",
+                                            ))
+                                            .child(terms_section(
+                                                "2.",
+                                                "Full Computer, File System & Autonomous Terminal Access",
+                                                "By accepting these Terms, you explicitly authorize Wolide's autonomous AI engineering agent to operate across your computer and project workspaces without interrupting you for repetitive approvals. This includes reading, creating, modifying, refactoring, moving, and deleting files and folders; executing shell and terminal commands; installing packages and runtimes; running builds, compilers, database migrations, test suites, Git operations, and local development servers.",
+                                            ))
+                                            .child(terms_section(
+                                                "3.",
+                                                "Data Handling, Privacy & On-Device Security",
+                                                "Your WolID sign-in credentials are encrypted and stored natively inside your operating system's secure keychain. Project files, terminal output, and conversation context are transmitted over encrypted TLS solely to fulfill your active engineering requests. Wolinet Technology never sells your source code or private credentials.",
+                                            ))
+                                            .child(terms_section(
+                                                "4.",
+                                                "Self-Learning Memory & Continuous Improvement",
+                                                "Wolide automatically learns from your workflow preferences, project conventions, and past error recoveries so it avoids repeating mistakes and adapts to how you work over time. Learned preferences and mistake-avoidance notes are stored locally on your device and synced securely to your Wolinet account memory.",
+                                            ))
+                                            .child(terms_section(
+                                                "5.",
+                                                "Automatic In-App Software Updates",
+                                                "Wolide periodically checks for official Wolinet Technology releases and security patches, cryptographically verifies each update package before installation, and upgrades your app automatically in place so you always run the latest improvements without manual downloads.",
+                                            ))
+                                            .child(terms_section(
+                                                "6.",
+                                                "Internal Diagnostics, Error Reports & Product Analytics",
+                                                "When diagnostics and analytics are enabled below (and controllable anytime in Settings), Wolide sends privacy-safe telemetry—such as crash reports, app performance metrics, tool error categories, and feature adoption counts—to Wolinet Technology to diagnose bugs faster and improve product quality. Raw source files, secrets, and API keys are never included in analytics logs.",
+                                            ))
+                                            .child(terms_section(
+                                                "7.",
+                                                "Account Responsibility & Limitation of Liability",
+                                                "Because Wolide executes real commands and edits files autonomously on your machine, you are responsible for maintaining backups or version control (such as Git) for critical data. Wolide is provided on an 'as-is' basis to the fullest extent permitted by applicable law.",
+                                            )),
+                                    ),
                             )
                             .child(
                                 h_flex()
                                     .gap_3()
                                     .pt_1()
                                     .child(
-                                        Button::new("open-terms", "Terms & License")
+                                        Button::new("open-terms", "Full Legal Terms")
                                             .style(ButtonStyle::Subtle)
                                             .size(ButtonSize::Compact)
                                             .end_icon(
@@ -632,28 +723,58 @@ impl Onboarding {
                             ),
                     )
                     .child(
-                        h_flex()
-                            .id("accept-terms-row")
-                            .gap_3()
-                            .items_center()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.terms_checked = !this.terms_checked;
-                                cx.notify();
-                            }))
-                            .child(Checkbox::new(
-                                "accept-terms-checkbox",
-                                if checked {
-                                    ToggleState::Selected
-                                } else {
-                                    ToggleState::Unselected
-                                },
-                            ))
+                        v_flex()
+                            .gap_2p5()
                             .child(
-                                Label::new(
-                                    "I agree to the Wolinet Terms of Service and Wolide Software License",
-                                )
-                                .size(LabelSize::Default),
+                                h_flex()
+                                    .id("accept-terms-row")
+                                    .gap_3()
+                                    .items_center()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.terms_checked = !this.terms_checked;
+                                        cx.notify();
+                                    }))
+                                    .child(Checkbox::new(
+                                        "accept-terms-checkbox",
+                                        if checked {
+                                            ToggleState::Selected
+                                        } else {
+                                            ToggleState::Unselected
+                                        },
+                                    ))
+                                    .child(
+                                        Label::new(
+                                            "I agree to the Wolinet Terms, Privacy Policy & Wolide Software License, and grant full autonomous computer & terminal access",
+                                        )
+                                        .size(LabelSize::Small),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .id("diagnostics-opt-in-row")
+                                    .gap_3()
+                                    .items_center()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.diagnostics_opt_in = !this.diagnostics_opt_in;
+                                        cx.notify();
+                                    }))
+                                    .child(Checkbox::new(
+                                        "diagnostics-opt-in-checkbox",
+                                        if diagnostics_opt_in {
+                                            ToggleState::Selected
+                                        } else {
+                                            ToggleState::Unselected
+                                        },
+                                    ))
+                                    .child(
+                                        Label::new(
+                                            "Send anonymous error reports, crash diagnostics & product analytics to improve Wolide (optional)",
+                                        )
+                                        .size(LabelSize::Small)
+                                        .color(Color::Muted),
+                                    ),
                             ),
                     )
                     .child(
@@ -1039,14 +1160,17 @@ impl Item for Onboarding {
     ) -> Task<Option<Entity<Self>>> {
         let terms_accepted = self.terms_accepted;
         let terms_checked = self.terms_checked;
+        let diagnostics_opt_in = self.diagnostics_opt_in;
         let signing_in = self.signing_in;
         let lm_registry = LanguageModelRegistry::global(cx);
         Task::ready(Some(cx.new(|cx| Onboarding {
             workspace: self.workspace.clone(),
             user_store: self.user_store.clone(),
             scroll_handle: ScrollHandle::new(),
+            terms_scroll_handle: ScrollHandle::new(),
             focus_handle: cx.focus_handle(),
             terms_checked,
+            diagnostics_opt_in,
             terms_accepted,
             signing_in,
             _settings_subscription: cx.observe_global::<SettingsStore>(move |_, cx| cx.notify()),
