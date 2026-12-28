@@ -276,9 +276,140 @@ async function handleTokenExchange(request, env) {
   );
 }
 
+let cachedExtensionsCatalog = null;
+
+async function loadExtensionsCatalog(env, origin) {
+  if (cachedExtensionsCatalog) {
+    return cachedExtensionsCatalog;
+  }
+  const assetRes = await env.ASSETS.fetch(new Request(new URL("/extensions-catalog.json", origin)));
+  if (!assetRes.ok) {
+    return [];
+  }
+  const parsed = await assetRes.json().catch(() => null);
+  const data = Array.isArray(parsed?.data) ? parsed.data : [];
+  cachedExtensionsCatalog = data;
+  return data;
+}
+
+async function handleExtensionsApi(request, env, url) {
+  const path = url.pathname.replace(/^\/api\/extensions\/?/, "");
+  const segments = path ? path.split("/").filter(Boolean) : [];
+  const catalog = await loadExtensionsCatalog(env, url.origin);
+
+  // GET /api/extensions
+  if (segments.length === 0) {
+    const filter = (url.searchParams.get("filter") || "").trim().toLowerCase();
+    const providesParam = (url.searchParams.get("provides") || "").trim().toLowerCase();
+    const providesFilter = providesParam
+      ? providesParam.split(",").map((p) => p.trim()).filter(Boolean)
+      : [];
+
+    let items = catalog;
+    if (providesFilter.length > 0) {
+      items = items.filter((ext) => {
+        const prov = Array.isArray(ext.provides) ? ext.provides : [];
+        return providesFilter.some((req) => prov.includes(req));
+      });
+    }
+    if (filter) {
+      items = items.filter((ext) => {
+        const id = (ext.id || "").toLowerCase();
+        const name = (ext.name || "").toLowerCase();
+        const desc = (ext.description || "").toLowerCase();
+        return id.includes(filter) || name.includes(filter) || desc.includes(filter);
+      });
+    }
+
+    return Response.json(
+      { data: items.slice(0, 250) },
+      { headers: { "Cache-Control": "public, max-age=300" } },
+    );
+  }
+
+  // GET /api/extensions/updates?ids=a,b,c
+  if (segments.length === 1 && segments[0] === "updates") {
+    const idsParam = (url.searchParams.get("ids") || "").trim();
+    const ids = new Set(idsParam ? idsParam.split(",").map((s) => s.trim()).filter(Boolean) : []);
+    const items = ids.size > 0 ? catalog.filter((ext) => ids.has(ext.id)) : [];
+    return Response.json(
+      { data: items },
+      { headers: { "Cache-Control": "public, max-age=300" } },
+    );
+  }
+
+  // GET /api/extensions/:id/download or /api/extensions/:id/:version/download
+  const isLatestDownload = segments.length === 2 && segments[1] === "download";
+  const isVersionDownload = segments.length === 3 && segments[2] === "download";
+  if (isLatestDownload || isVersionDownload) {
+    const extId = decodeURIComponent(segments[0]);
+    const version = isVersionDownload ? decodeURIComponent(segments[1]) : null;
+    const entry = catalog.find((ext) => ext.id === extId);
+    const resolvedVersion = version || entry?.version || "latest";
+
+    // 1. Check Wolinet R2 mirror first
+    const r2Url = `https://releases.wolinet.com/wolide/extensions/${encodeURIComponent(extId)}/${encodeURIComponent(resolvedVersion)}/archive.tar.gz`;
+    try {
+      const r2Res = await fetch(r2Url, { redirect: "follow" });
+      if (r2Res.ok) {
+        return new Response(r2Res.body, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/gzip",
+            "Cache-Control": "public, max-age=3600",
+          },
+        });
+      }
+    } catch {
+      // Fall through to open extension archive mirror
+    }
+
+    // 2. Fallback: stream prebuilt extension archive via edge gateway
+    const mirrorPath = version
+      ? `https://api.zed.dev/extensions/${encodeURIComponent(extId)}/${encodeURIComponent(version)}/download`
+      : `https://api.zed.dev/extensions/${encodeURIComponent(extId)}/download${url.search}`;
+    const mirrorRes = await fetch(mirrorPath, {
+      redirect: "follow",
+      headers: { "User-Agent": "Wolide-Extensions-Registry/1.0" },
+    });
+    if (mirrorRes.ok) {
+      return new Response(mirrorRes.body, {
+        status: 200,
+        headers: {
+          "Content-Type": mirrorRes.headers.get("Content-Type") || "application/gzip",
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+    return Response.json(
+      { error: "extension_archive_not_found", id: extId, version: resolvedVersion },
+      { status: 404 },
+    );
+  }
+
+  // GET /api/extensions/:id
+  if (segments.length === 1) {
+    const extId = decodeURIComponent(segments[0]);
+    const entry = catalog.find((ext) => ext.id === extId);
+    return Response.json(
+      { data: entry ? [entry] : [] },
+      { headers: { "Cache-Control": "public, max-age=300" } },
+    );
+  }
+
+  return Response.json({ error: "not_found" }, { status: 404 });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (
+      (url.pathname === "/api/extensions" || url.pathname.startsWith("/api/extensions/")) &&
+      request.method === "GET"
+    ) {
+      return handleExtensionsApi(request, env, url);
+    }
 
     if (url.pathname === "/api/wolid/exchange" && request.method === "POST") {
       return handleTokenExchange(request, env);

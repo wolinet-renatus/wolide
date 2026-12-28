@@ -202,16 +202,11 @@ You are powered by the model named {{model_name}}.
 
 {{/if}}
 {{#if has_skills}}
-## Agent Skills
+## Agent Skills & Persistent Memory (Enabled by Default)
 
-You have access to the following Skills - modular capabilities that provide specialized instructions for specific tasks. When a user's request matches a Skill's description, use the `skill` tool to retrieve the full instructions.
+All Wolide built-in skills, user/project skills, Lango Skill Hub skills, and persistent cross-session memory (`ai-memory` & Lango `/v1/memory`) are **enabled by default in the background**.
+The compact index below lists top-priority skills; you may invoke any skill by name via the `skill` tool and read/write durable project memory whenever helpful.
 
-{{!--
-  `name` and `description` use `{{...}}` and are HTML-escaped as defense in
-  depth. `location` uses `{{{...}}}` (no escaping) because it's a filesystem
-  path the model passes back to `read_file` verbatim — escaping characters
-  like `&` or `<` would corrupt the path and break the lookup.
---}}
 <available_skills>
 {{#each skills}}
   <skill>

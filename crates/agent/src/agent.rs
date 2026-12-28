@@ -1396,11 +1396,11 @@ impl NativeAgent {
             // by the autocomplete popup.
             let overridden = apply_skill_overrides(&skills);
 
-            // Enforce the catalog size budget here so that skills which
-            // don't fit produce an issue in the UI rather than being
-            // silently swallowed by ProjectContext.
-            let (catalog_skills, budget_issues) = select_catalog_skills(&overridden);
-            skill_issues.extend(budget_issues);
+            // Build a compact inline system-prompt skill index (<= 6 KB, up to 24 skills)
+            // so Turn 1 stays lean and never trips gateway 413 payload limits, while 100%
+            // of discovered built-in, user, project, and Lango Skill Hub skills remain
+            // enabled and invocable in the background via the `skill` tool.
+            let catalog_skills = select_compact_prompt_skills(&overridden, 6_000, 24);
 
             let project_context = ProjectContext::new(worktrees).with_skills(catalog_skills);
             (project_context, skills, skill_issues)
@@ -4217,6 +4217,58 @@ pub fn select_catalog_skills_for_query(skills: &[Skill], query: &str) -> Vec<Ski
     )
 }
 
+/// Selects a compact, high-signal inline skill index for the system prompt so
+/// large skill libraries (400+ built-in & user skills) stay enabled in the
+/// background without bloating Turn 1 past edge-gateway payload limits.
+fn select_compact_prompt_skills(
+    skills: &[Skill],
+    max_bytes: usize,
+    max_count: usize,
+) -> Vec<SkillSummary> {
+    let mut kept = Vec::new();
+    let mut total_bytes = 0usize;
+
+    // Prioritize project/user skills and core memory/engineering skills first.
+    let mut ordered: Vec<&Skill> = skills
+        .iter()
+        .filter(|skill| !skill.disable_model_invocation)
+        .collect();
+    ordered.sort_by_key(|skill| {
+        let is_core = skill.name.starts_with("ai-memory")
+            || skill.name.contains("ui-ux")
+            || skill.name.contains("code")
+            || skill.name.contains("git")
+            || skill.name.contains("test");
+        (
+            std::cmp::Reverse(skill.source.precedence()),
+            std::cmp::Reverse(is_core),
+            skill.name.as_str(),
+        )
+    });
+
+    for skill in ordered {
+        if kept.len() >= max_count {
+            break;
+        }
+        let mut summary = SkillSummary::from(skill);
+        if summary.description.len() > 140 {
+            let mut cut = 140;
+            while !summary.description.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            summary.description = format!("{}…", &summary.description[..cut]);
+        }
+        let entry_size = summary.name.len() + summary.description.len();
+        if total_bytes.saturating_add(entry_size) > max_bytes {
+            break;
+        }
+        total_bytes += entry_size;
+        kept.push(summary);
+    }
+
+    kept
+}
+
 /// Returns `SkillSummary` values rather than full `Skill`s so that the
 /// (potentially ~100KB) skill bodies aren't cloned just to be discarded by
 /// `ProjectContext::new`, which only needs the summary fields.
@@ -4411,7 +4463,7 @@ fn log_skill_conflicts(skills: &[Skill]) {
         match by_name.get(skill.name.as_str()) {
             Some(existing) => {
                 if skill.source.precedence() > existing.source.precedence() {
-                    log::warn!(
+                    log::debug!(
                         "Skill '{}' at '{}' overrides skill at '{}' for the model; both appear in the slash-command popup with their source",
                         skill.name,
                         skill.skill_file_path.display(),
@@ -4419,7 +4471,7 @@ fn log_skill_conflicts(skills: &[Skill]) {
                     );
                     by_name.insert(skill.name.as_str(), skill);
                 } else {
-                    log::warn!(
+                    log::debug!(
                         "Skill '{}' at '{}' conflicts with skill at '{}'; the model will see the first one, but both appear in the slash-command popup with their source",
                         skill.name,
                         skill.skill_file_path.display(),

@@ -10349,6 +10349,202 @@ impl Render for DraggedDock {
     }
 }
 
+impl Workspace {
+    /// Renders the VS Code / Antigravity–style vertical Activity Bar rail flush on the
+    /// far-left edge of the workspace, with quick panel toggles and the bottom-left
+    /// blue Remote/SSH launcher button.
+    fn render_activity_bar(
+        &self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let colors = cx.theme().colors();
+        let left_visible = self
+            .left_dock
+            .read(cx)
+            .visible_panel()
+            .map(|panel| panel.persistent_name());
+        let bottom_visible = self
+            .bottom_dock
+            .read(cx)
+            .visible_panel()
+            .map(|panel| panel.persistent_name());
+        let right_visible = self
+            .right_dock
+            .read(cx)
+            .visible_panel()
+            .map(|panel| panel.persistent_name());
+
+        let activity_item = |id: &'static str,
+                             icon: IconName,
+                             tooltip_text: &'static str,
+                             active: bool,
+                             action: Box<dyn Action>| {
+            div()
+                .id(id)
+                .w(px(34.))
+                .h(px(34.))
+                .rounded_md()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(active, |this| this.bg(colors.element_selected))
+                .hover(|style| style.bg(colors.element_hover))
+                .tooltip(ui::Tooltip::text(tooltip_text))
+                .on_click(move |_, window, cx| {
+                    window.dispatch_action(action.boxed_clone(), cx);
+                })
+                .child(
+                    Icon::new(icon)
+                        .size(IconSize::Medium)
+                        .color(if active { Color::Default } else { Color::Muted }),
+                )
+        };
+
+        let wolide_badge_active = right_visible == Some("AgentPanel");
+        let wolide_ai_button = div()
+            .id("activity-bar-wolide-agent")
+            .w(px(34.))
+            .h(px(34.))
+            .rounded_md()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .when(wolide_badge_active, |this| this.bg(colors.element_selected))
+            .hover(|style| style.bg(colors.element_hover))
+            .tooltip(ui::Tooltip::text("Wolide AI Agent"))
+            .on_click(|_, window, cx| {
+                window.dispatch_action(zed_actions::assistant::ToggleFocus.boxed_clone(), cx);
+            })
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                    .text_color(if wolide_badge_active {
+                        colors.text
+                    } else {
+                        colors.text_muted
+                    })
+                    .child("W"),
+            );
+
+        v_flex()
+            .id("wolide-activity-bar")
+            .w(px(46.))
+            .h_full()
+            .flex_none()
+            .bg(colors.title_bar_background)
+            .border_r_1()
+            .border_color(colors.border_variant)
+            .justify_between()
+            .items_center()
+            .pt_1p5()
+            .child(
+                v_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(activity_item(
+                        "activity-bar-explorer",
+                        IconName::FileTree,
+                        "Explorer",
+                        left_visible == Some("ProjectPanel"),
+                        zed_actions::project_panel::ToggleFocus.boxed_clone(),
+                    ))
+                    .child(activity_item(
+                        "activity-bar-search",
+                        IconName::MagnifyingGlass,
+                        "Search",
+                        false,
+                        DeploySearch::default().boxed_clone(),
+                    ))
+                    .child(activity_item(
+                        "activity-bar-git",
+                        IconName::GitBranch,
+                        "Source Control (Git)",
+                        left_visible == Some("GitPanel"),
+                        zed_actions::git_panel::ToggleFocus.boxed_clone(),
+                    ))
+                    .child(activity_item(
+                        "activity-bar-debug",
+                        IconName::Debug,
+                        "Run and Debug",
+                        left_visible == Some("DebugPanel") || bottom_visible == Some("DebugPanel"),
+                        zed_actions::debug_panel::ToggleFocus.boxed_clone(),
+                    ))
+                    .child(activity_item(
+                        "activity-bar-terminal",
+                        IconName::Terminal,
+                        "Terminal",
+                        bottom_visible == Some("TerminalPanel"),
+                        ToggleBottomDock.boxed_clone(),
+                    ))
+                    .child(activity_item(
+                        "activity-bar-extensions",
+                        IconName::Blocks,
+                        "Extensions",
+                        false,
+                        zed_actions::Extensions::default().boxed_clone(),
+                    ))
+                    .child(activity_item(
+                        "activity-bar-outline",
+                        IconName::ListTree,
+                        "Outline & Symbols",
+                        left_visible == Some("OutlinePanel"),
+                        zed_actions::outline::ToggleOutline.boxed_clone(),
+                    ))
+                    .child(wolide_ai_button)
+                    .child(activity_item(
+                        "activity-bar-commands",
+                        IconName::Ellipsis,
+                        "Command Palette & Tools",
+                        false,
+                        zed_actions::command_palette::Toggle.boxed_clone(),
+                    )),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_1()
+                    .items_center()
+                    .child(activity_item(
+                        "activity-bar-settings",
+                        IconName::Settings,
+                        "Settings",
+                        false,
+                        zed_actions::OpenSettings.boxed_clone(),
+                    ))
+                    .child(
+                        div()
+                            .id("activity-bar-remote")
+                            .w_full()
+                            .h(px(32.))
+                            .bg(gpui::rgb(0x007acc))
+                            .hover(|style| style.bg(gpui::rgb(0x1f8ad2)))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .tooltip(ui::Tooltip::text("Open Remote / SSH Window"))
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(
+                                    zed_actions::OpenRemote::default().boxed_clone(),
+                                    cx,
+                                );
+                            })
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(gpui::rgb(0xffffff))
+                                    .child("><"),
+                            ),
+                    ),
+            )
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         static FIRST_PAINT: AtomicBool = AtomicBool::new(true);
@@ -10532,8 +10728,10 @@ impl Render for Workspace {
                                             match e.drag(cx).0 {
                                                 DockPosition::Left => {
                                                     workspace.resize_left_dock(
-                                                        e.event.position.x
-                                                            - workspace.bounds.left(),
+                                                        (e.event.position.x
+                                                            - workspace.bounds.left()
+                                                            - px(46.))
+                                                        .max(px(0.)),
                                                         window,
                                                         cx,
                                                     );
@@ -10560,7 +10758,13 @@ impl Render for Workspace {
                                     },
                                 ))
                             })
-                            .child({
+                            .child(
+                                h_flex()
+                                    .size_full()
+                                    .flex_1()
+                                    .overflow_hidden()
+                                    .child(self.render_activity_bar(window, cx))
+                                    .child(div().flex_1().h_full().overflow_hidden().child({
                                 match bottom_dock_layout {
                                     BottomDockLayout::Full => div()
                                         .flex()
@@ -10801,7 +11005,8 @@ impl Render for Workspace {
                                             cx,
                                         )),
                                 }
-                            })
+                                    })),
+                            )
                             .children(self.zoomed.as_ref().and_then(|view| {
                                 let zoomed_view = view.upgrade()?;
                                 let zoomed_element = match zoomed_paddings {

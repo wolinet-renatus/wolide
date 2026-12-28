@@ -7208,38 +7208,16 @@ impl ThreadView {
         cx: &mut Context<Self>,
     ) -> Entity<ContextMenu> {
         let message_editor = self.message_editor.clone();
-        let workspace = self.workspace.clone();
-        let session_capabilities = self.session_capabilities.read();
-        let supports_images = session_capabilities.supports_images();
-        let supports_embedded_context = session_capabilities.supports_embedded_context();
-        let available_skills = session_capabilities.completion_skills();
-        drop(session_capabilities);
+        let supports_images = self.session_capabilities.read().supports_images();
 
-        let has_editor_selection = workspace
-            .upgrade()
-            .and_then(|ws| {
-                ws.read(cx)
-                    .active_item(cx)
-                    .and_then(|item| item.downcast::<Editor>())
-            })
-            .is_some_and(|editor| {
-                editor.update(cx, |editor, cx| {
-                    editor.has_non_empty_selection(&editor.display_snapshot(cx))
-                })
-            });
-
-        let has_terminal_selection = workspace
-            .upgrade()
-            .and_then(|ws| ws.read(cx).panel::<TerminalPanel>(cx))
-            .is_some_and(|panel| !panel.read(cx).terminal_selections(cx).is_empty());
-
-        let has_selection = has_editor_selection || has_terminal_selection;
-
+        // Skills and persistent memory are enabled automatically in the background
+        // for every project, agent, and model — no manual selection needed here.
         ContextMenu::build(window, cx, move |menu, _window, _cx| {
             menu.key_context("AddContextMenu")
+                .header("Add Context")
                 .item(
-                    ContextMenuEntry::new("Files & Directories")
-                        .icon(IconName::File)
+                    ContextMenuEntry::new("Files")
+                        .icon(IconName::Paperclip)
                         .icon_color(Color::Muted)
                         .icon_size(IconSize::XSmall)
                         .handler({
@@ -7253,8 +7231,8 @@ impl ThreadView {
                         }),
                 )
                 .item(
-                    ContextMenuEntry::new("Symbols")
-                        .icon(IconName::Code)
+                    ContextMenuEntry::new("Folder")
+                        .icon(IconName::Folder)
                         .icon_color(Color::Muted)
                         .icon_size(IconSize::XSmall)
                         .handler({
@@ -7262,14 +7240,14 @@ impl ThreadView {
                             move |window, cx| {
                                 message_editor.focus_handle(cx).focus(window, cx);
                                 message_editor.update(cx, |editor, cx| {
-                                    editor.insert_context_type("symbol", window, cx);
+                                    editor.insert_context_prefix("@file ", window, cx);
                                 });
                             }
                         }),
                 )
                 .item(
-                    ContextMenuEntry::new("Threads")
-                        .icon(IconName::Thread)
+                    ContextMenuEntry::new("Mentions")
+                        .icon(IconName::AtSign)
                         .icon_color(Color::Muted)
                         .icon_size(IconSize::XSmall)
                         .handler({
@@ -7277,27 +7255,44 @@ impl ThreadView {
                             move |window, cx| {
                                 message_editor.focus_handle(cx).focus(window, cx);
                                 message_editor.update(cx, |editor, cx| {
-                                    editor.insert_context_type("thread", window, cx);
+                                    editor.insert_context_prefix("@", window, cx);
                                 });
                             }
                         }),
                 )
-                .when(!available_skills.is_empty(), |this| {
-                    this.submenu_with_colored_icon("Skills", IconName::Sparkle, Color::Muted, {
-                        let message_editor = message_editor.clone();
-                        let available_skills = available_skills.clone();
-                        move |mut menu, _window, _cx| {
-                            for skill in &available_skills {
-                                menu = menu
-                                    .item(Self::skill_menu_entry(skill, message_editor.clone()));
-                            }
-                            menu
-                        }
-                    })
-                })
                 .item(
-                    ContextMenuEntry::new("Image")
-                        .icon(IconName::Image)
+                    ContextMenuEntry::new("Actions")
+                        .icon(IconName::Slash)
+                        .icon_color(Color::Muted)
+                        .icon_size(IconSize::XSmall)
+                        .handler({
+                            let message_editor = message_editor.clone();
+                            move |window, cx| {
+                                message_editor.focus_handle(cx).focus(window, cx);
+                                message_editor.update(cx, |editor, cx| {
+                                    editor.insert_context_prefix("/", window, cx);
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    ContextMenuEntry::new("Browser")
+                        .icon(IconName::ToolWeb)
+                        .icon_color(Color::Muted)
+                        .icon_size(IconSize::XSmall)
+                        .handler({
+                            let message_editor = message_editor.clone();
+                            move |window, cx| {
+                                message_editor.focus_handle(cx).focus(window, cx);
+                                message_editor.update(cx, |editor, cx| {
+                                    editor.insert_context_type("fetch", window, cx);
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    ContextMenuEntry::new("Drive")
+                        .icon(IconName::CloudDownload)
                         .icon_color(Color::Muted)
                         .icon_size(IconSize::XSmall)
                         .disabled(!supports_images)
@@ -7307,35 +7302,6 @@ impl ThreadView {
                                 message_editor.focus_handle(cx).focus(window, cx);
                                 message_editor.update(cx, |editor, cx| {
                                     editor.add_images_from_picker(window, cx);
-                                });
-                            }
-                        }),
-                )
-                .item(
-                    ContextMenuEntry::new("Selection")
-                        .icon(IconName::CursorIBeam)
-                        .icon_color(Color::Muted)
-                        .icon_size(IconSize::XSmall)
-                        .disabled(!has_selection)
-                        .handler({
-                            move |window, cx| {
-                                window.dispatch_action(
-                                    zed_actions::agent::AddSelectionToThread.boxed_clone(),
-                                    cx,
-                                );
-                            }
-                        }),
-                )
-                .item(
-                    ContextMenuEntry::new("Branch Diff")
-                        .icon(IconName::GitBranch)
-                        .icon_color(Color::Muted)
-                        .icon_size(IconSize::XSmall)
-                        .disabled(!supports_embedded_context)
-                        .handler({
-                            move |window, cx| {
-                                message_editor.update(cx, |editor, cx| {
-                                    editor.insert_branch_diff_crease(window, cx);
                                 });
                             }
                         }),
@@ -13524,17 +13490,18 @@ impl ThreadView {
     }
 
     fn render_prompt_too_large_error(&self, cx: &mut Context<Self>) -> Callout {
-        const MESSAGE: &str = "This conversation is too long for the model's context window. \
-            Start a new thread or remove some attached files to continue.";
+        const MESSAGE: &str = "This request exceeded the active model's payload limit. \
+            Switch to a long-context Wolinet model (e.g. Wolinet Pro Max) or start a new thread.";
 
         Callout::new()
             .severity(Severity::Error)
             .icon(IconName::XCircle)
-            .title("Context Too Large")
+            .title("Request Payload Too Large")
             .description(MESSAGE)
             .actions_slot(
                 h_flex()
                     .gap_0p5()
+                    .child(self.open_model_selector_button(cx))
                     .child(self.new_thread_button(cx))
                     .child(self.create_copy_button(MESSAGE)),
             )

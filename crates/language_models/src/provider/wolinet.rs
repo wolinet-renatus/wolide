@@ -55,8 +55,8 @@ pub const LANGO_EMBEDDINGS_URL: &str = "https://lango.wolinet.com/v1/embeddings"
 pub const LANGO_FILES_URL: &str = "https://lango.wolinet.com/v1/files";
 pub const LANGO_DAILY_ACTIVITY_URL: &str = "https://lango.wolinet.com/user/daily/activity";
 
-const DEFAULT_MAX_CONTEXT_TOKENS: u64 = 200_000;
-const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 16_384;
+const DEFAULT_MAX_CONTEXT_TOKENS: u64 = 1_000_000;
+const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 32_768;
 
 const PROVIDER_ID: LanguageModelProviderId = LanguageModelProviderId::new("wolinet");
 const PROVIDER_NAME: LanguageModelProviderName = LanguageModelProviderName::new("Wolinet AI");
@@ -517,7 +517,7 @@ struct ModelEntry {
     is_agent: Option<bool>,
     #[serde(default)]
     supported_endpoints: Vec<String>,
-    #[serde(default)]
+    #[serde(default, alias = "context_window", alias = "max_input_tokens")]
     max_tokens: Option<u64>,
     #[serde(default)]
     max_output_tokens: Option<u64>,

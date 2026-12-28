@@ -1076,7 +1076,7 @@ impl MessageEditor {
         self.insert_context_prefix(&prefix, window, cx);
     }
 
-    fn insert_context_prefix(&mut self, prefix: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn insert_context_prefix(&mut self, prefix: &str, window: &mut Window, cx: &mut Context<Self>) {
         let editor = self.editor.clone();
         let prefix = prefix.to_string();
 

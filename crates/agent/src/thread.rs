@@ -3800,7 +3800,11 @@ impl Thread {
             ..
         } = &error
         {
-            self.mark_token_limit_exceeded(*tokens, cx);
+            // Only mark the thread context window as exceeded if we actually have multi-turn
+            // conversation history; a transient gateway 413 on Turn 1 must not lock the thread.
+            if self.messages.len() > 2 || tokens.is_some() {
+                self.mark_token_limit_exceeded(*tokens, cx);
+            }
         }
 
         let Some(model) = self.model() else {

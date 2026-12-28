@@ -809,13 +809,25 @@ impl ExtensionStore {
         anyhow::Ok(())
     }
 
+    fn build_extensions_api_url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url> {
+        let base = self.http_client.base_url();
+        let api_base = match base.as_str() {
+            "https://wolide.wolinet.com"
+            | "https://lango.wolinet.com"
+            | "https://zed.dev" => "https://wolide.wolinet.com/api",
+            "http://localhost:3000" => "http://localhost:8080",
+            other => other,
+        };
+        Ok(Url::parse_with_params(&format!("{api_base}{path}"), query)?)
+    }
+
     fn fetch_extensions_from_api(
         &self,
         path: &str,
         query: &[(&str, &str)],
         cx: &mut Context<ExtensionStore>,
     ) -> Task<Result<Vec<ExtensionMetadata>>> {
-        let url = self.http_client.build_api_url(path, query);
+        let url = self.build_extensions_api_url(path, query);
         let http_client = self.http_client.clone();
         cx.spawn(async move |_, _| {
             let mut response = http_client
@@ -889,6 +901,13 @@ impl ExtensionStore {
                     .get(url.as_ref(), Default::default(), true)
                     .await
                     .context("downloading extension")?;
+
+                if !response.status().is_success() {
+                    bail!(
+                        "extension download failed with HTTP {}",
+                        response.status().as_u16()
+                    );
+                }
 
                 let content_length = response
                     .headers()
@@ -978,8 +997,7 @@ impl ExtensionStore {
         let wasm_api_versions = wasm_api_version_range(ReleaseChannel::global(cx));
 
         let Some(url) = self
-            .http_client
-            .build_api_url(
+            .build_extensions_api_url(
                 &format!("/extensions/{extension_id}/download"),
                 &[
                     ("min_schema_version", &schema_versions.start().to_string()),
@@ -1023,8 +1041,7 @@ impl ExtensionStore {
     ) -> Task<Result<()>> {
         log::info!("installing extension {extension_id} {version}");
         let Some(url) = self
-            .http_client
-            .build_api_url(
+            .build_extensions_api_url(
                 &format!("/extensions/{extension_id}/{version}/download"),
                 &[],
             )

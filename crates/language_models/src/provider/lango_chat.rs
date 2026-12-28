@@ -339,28 +339,105 @@ enum SseChunk {
     Done,
 }
 
+/// Compacts oversized system-prompt skill catalogs and older tool outputs when an
+/// upstream edge gateway rejects a request with HTTP 413 (`request_too_large`),
+/// preserving the user's latest prompt and core instructions intact.
+fn compact_lango_request_for_413(request: &mut LangoChatRequest) -> bool {
+    let mut changed = false;
+
+    // 1. Strip bulky `<available_skills>...</available_skills>` blocks from system messages;
+    // all skills remain callable via the `skill` tool and Lango Skill Hub auto-injection.
+    for message in &mut request.messages {
+        if let RequestMessage::System {
+            content: MessageContent::Plain(text),
+        } = message
+        {
+            if let (Some(start), Some(end)) = (
+                text.find("<available_skills>"),
+                text.find("</available_skills>"),
+            ) && end > start
+            {
+                let end_idx = end + "</available_skills>".len();
+                text.replace_range(
+                    start..end_idx,
+                    "<available_skills>All Wolide & Lango Skill Hub skills and persistent memory are enabled in the background. Invoke any skill via the `skill` tool when needed.</available_skills>",
+                );
+                changed = true;
+            }
+            // Also trim overly verbose project directory dumps if still very large (> 16 KB).
+            if text.len() > 16_000 {
+                let mut cut = 16_000;
+                while !text.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                text.truncate(cut);
+                text.push_str("\n...[system context compacted for gateway payload limit]");
+                changed = true;
+            }
+        }
+    }
+
+    // 2. Trim verbose tool descriptions when tools array alone is huge.
+    for tool in &mut request.tools {
+        let ToolDefinition::Function { function } = tool;
+        if let Some(desc) = &mut function.description
+            && desc.len() > 240
+        {
+            let mut cut = 240;
+            while !desc.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            desc.truncate(cut);
+            desc.push('…');
+            changed = true;
+        }
+    }
+
+    // 3. Truncate oversized tool results in older turns (keep the last 2 messages untouched).
+    let protect_tail = request.messages.len().saturating_sub(2);
+    for message in request.messages.iter_mut().take(protect_tail) {
+        if let RequestMessage::Tool {
+            content: MessageContent::Plain(text),
+            ..
+        } = message
+            && text.len() > 2_000
+        {
+            let mut cut = 2_000;
+            while !text.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            text.truncate(cut);
+            text.push_str("\n...[tool output compacted]");
+            changed = true;
+        }
+    }
+
+    changed
+}
+
 pub async fn stream_lango_completion(
     client: &dyn HttpClient,
     executor: &BackgroundExecutor,
     provider_name: LanguageModelProviderName,
     api_url: &str,
     api_key: &str,
-    request: LangoChatRequest,
+    mut request: LangoChatRequest,
     extra_headers: &CustomHeaders,
 ) -> Result<
     BoxStream<'static, Result<ResponseStreamEvent, LanguageModelCompletionError>>,
     LanguageModelCompletionError,
 > {
-    let body = serde_json::to_string(&request).map_err(|error| {
-        LanguageModelCompletionError::SerializeRequest {
-            provider: provider_name.clone(),
-            error,
-        }
-    })?;
-
+    let mut compacted_for_413 = false;
     let max_attempts = 3usize;
     let mut attempt = 0usize;
     let response = loop {
+        let body = serde_json::to_string(&request).map_err(|error| {
+            LanguageModelCompletionError::SerializeRequest {
+                provider: provider_name.clone(),
+                error,
+            }
+        })?;
+
         let http_request = HttpRequest::builder()
             .method(Method::POST)
             .uri(format!("{api_url}/chat/completions"))
@@ -389,6 +466,19 @@ pub async fn stream_lango_completion(
 
         let mut error_body = String::new();
         let _ = response.body_mut().read_to_string(&mut error_body).await;
+
+        let is_payload_too_large = status == StatusCode::PAYLOAD_TOO_LARGE
+            || error_body.contains("request_too_large");
+        if is_payload_too_large && !compacted_for_413 {
+            compacted_for_413 = true;
+            let before_bytes = body.len();
+            if compact_lango_request_for_413(&mut request) {
+                log::warn!(
+                    "Lango returned 413 request_too_large ({before_bytes} bytes); compacted request payload and retrying automatically"
+                );
+                continue;
+            }
+        }
 
         if matches!(
             status,
