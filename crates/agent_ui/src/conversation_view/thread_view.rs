@@ -5850,7 +5850,7 @@ impl ThreadView {
             .then(|| self.render_wolinet_agents_grid(cx))
             .flatten();
         let active_agent_pill = has_messages
-            .then(|| self.render_active_wolinet_agent_pill(cx))
+            .then(|| self.render_wolinet_agent_toolbar_control(cx))
             .flatten();
 
         let composer_card = v_flex()
@@ -6068,47 +6068,108 @@ impl ThreadView {
         }
     }
 
-    fn render_active_wolinet_agent_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let active = language_model::active_wolinet_agent()?;
-        let (icon, accent_hex, bg_hex, border_hex) = Self::wolinet_agent_visual(&active);
-        let name = active.name.clone();
-        Some(
-            h_flex()
-                .id("wolinet-active-agent-pill")
-                .px_2()
-                .py_0p5()
-                .gap_1()
-                .rounded_full()
-                .bg(gpui::rgba(bg_hex))
-                .border_1()
-                .border_color(gpui::rgba(border_hex))
-                .items_center()
+    fn render_wolinet_agent_toolbar_control(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let agents = language_model::live_wolinet_agents();
+        if agents.is_empty() {
+            return None;
+        }
+        let active = language_model::active_wolinet_agent();
+        let active_id = active.as_ref().map(|a| a.agent_id.clone());
+        let trigger = if let Some(active) = active {
+            let (icon, accent_hex, bg_hex, border_hex) = Self::wolinet_agent_visual(&active);
+            ButtonLike::new("wolinet-agent-switcher-trigger")
                 .child(
-                    Icon::new(icon)
-                        .size(IconSize::XSmall)
-                        .color(Color::Custom(gpui::rgba(accent_hex).into())),
-                )
-                .child(
-                    Label::new(name)
-                        .size(LabelSize::XSmall)
-                        .weight(FontWeight::MEDIUM)
-                        .color(Color::Default),
-                )
-                .child(
-                    div()
-                        .id("clear-active-wolinet-agent-pill")
-                        .cursor_pointer()
-                        .pl_0p5()
+                    h_flex()
+                        .px_2()
+                        .py_0p5()
+                        .gap_1()
+                        .rounded_full()
+                        .bg(gpui::rgba(bg_hex))
+                        .border_1()
+                        .border_color(gpui::rgba(border_hex))
+                        .items_center()
                         .child(
-                            Icon::new(IconName::Close)
+                            Icon::new(icon)
+                                .size(IconSize::XSmall)
+                                .color(Color::Custom(gpui::rgba(accent_hex).into())),
+                        )
+                        .child(
+                            Label::new(active.name)
+                                .size(LabelSize::XSmall)
+                                .weight(FontWeight::MEDIUM)
+                                .color(Color::Default),
+                        )
+                        .child(
+                            Icon::new(IconName::ChevronDown)
                                 .size(IconSize::XSmall)
                                 .color(Color::Muted),
-                        )
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            language_model::set_active_wolinet_agent(None);
-                            cx.notify();
-                        })),
+                        ),
                 )
+        } else {
+            ButtonLike::new("wolinet-agent-switcher-trigger").child(
+                h_flex()
+                    .px_1p5()
+                    .py_0p5()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        Icon::new(IconName::Sparkle)
+                            .size(IconSize::XSmall)
+                            .color(Color::Muted),
+                    )
+                    .child(
+                        Label::new("Agents")
+                            .size(LabelSize::XSmall)
+                            .color(Color::Muted),
+                    )
+                    .child(
+                        Icon::new(IconName::ChevronDown)
+                            .size(IconSize::XSmall)
+                            .color(Color::Muted),
+                    ),
+            )
+        };
+
+        let weak_self = cx.weak_entity();
+        Some(
+            PopoverMenu::new("wolinet-agent-switcher-menu")
+                .trigger_with_tooltip(
+                    trigger,
+                    Tooltip::text("Select a live Wolinet specialist agent"),
+                )
+                .anchor(gpui::Anchor::BottomLeft)
+                .offset(gpui::point(px(0.), px(-4.)))
+                .menu(move |window, cx| {
+                    let agents = language_model::live_wolinet_agents();
+                    let active_id = active_id.clone();
+                    let weak_self = weak_self.clone();
+                    Some(ContextMenu::build(window, cx, move |mut menu, _, _| {
+                        menu = menu.header("Wolinet Specialist Agents");
+                        for agent in agents {
+                            let is_selected = active_id.as_deref() == Some(agent.agent_id.as_str());
+                            let agent_id = agent.agent_id.clone();
+                            let weak_self = weak_self.clone();
+                            menu = menu.toggleable_entry(
+                                agent.name,
+                                is_selected,
+                                IconPosition::End,
+                                None,
+                                move |_, cx| {
+                                    language_model::toggle_active_wolinet_agent(&agent_id);
+                                    weak_self.update(cx, |_, cx| cx.notify()).ok();
+                                },
+                            );
+                        }
+                        if active_id.is_some() {
+                            let weak_self = weak_self.clone();
+                            menu = menu.separator().entry("Clear Specialist Agent", None, move |_, cx| {
+                                language_model::set_active_wolinet_agent(None);
+                                weak_self.update(cx, |_, cx| cx.notify()).ok();
+                            });
+                        }
+                        menu
+                    }))
+                })
                 .into_any_element(),
         )
     }
@@ -6141,11 +6202,11 @@ impl ThreadView {
             h_flex()
                 .id(("wolinet-agent-card", ix))
                 .flex_1()
-                .min_w(px(210.))
-                .max_w(px(360.))
-                .px_3()
-                .py_2p5()
-                .gap_2p5()
+                .min_w(px(164.))
+                .max_w(px(340.))
+                .px_2p5()
+                .py_2()
+                .gap_2()
                 .rounded_xl()
                 .items_center()
                 .cursor_pointer()
@@ -6167,8 +6228,8 @@ impl ThreadView {
                 }))
                 .child(
                     div()
-                        .w(px(34.))
-                        .h(px(34.))
+                        .w(px(30.))
+                        .h(px(30.))
                         .flex_none()
                         .rounded_lg()
                         .bg(gpui::rgba(tile_bg_hex))

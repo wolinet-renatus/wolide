@@ -2,7 +2,7 @@
 ; Produces Wolide-Setup-<Version>-x86_64.exe
 
 #ifndef Version
-  #define Version "1.0.0"
+  #define Version "1.0.1"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\..\..\..\target\x86_64-pc-windows-msvc\release\wolide.exe"

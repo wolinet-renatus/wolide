@@ -16,9 +16,9 @@ on:
           - preview
           - nightly
       version:
-        description: Release version (e.g. 1.0.0)
+        description: Release version (e.g. 1.0.1)
         required: true
-        default: "1.0.0"
+        default: "1.0.1"
         type: string
       platform:
         description: Target platform to build
@@ -60,7 +60,7 @@ jobs:
             VER="${RAW#wolide-v}"
             WANT="all"
           else
-            VER="${{ github.event.inputs.version || '1.0.0' }}"
+            VER="${{ github.event.inputs.version || '1.0.1' }}"
             WANT="${{ github.event.inputs.platform || 'all' }}"
           fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
@@ -232,7 +232,7 @@ jobs:
             RAW="${{ github.ref_name }}"
             echo "version=${RAW#wolide-v}" >> "$GITHUB_OUTPUT"
           else
-            echo "version=${{ github.event.inputs.version || '1.0.0' }}" >> "$GITHUB_OUTPUT"
+            echo "version=${{ github.event.inputs.version || '1.0.1' }}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Download built installer artifacts
@@ -282,7 +282,7 @@ jobs:
             RAW="${{ github.ref_name }}"
             echo "version=${RAW#wolide-v}" >> "$GITHUB_OUTPUT"
           else
-            echo "version=${{ github.event.inputs.version || '1.0.0' }}" >> "$GITHUB_OUTPUT"
+            echo "version=${{ github.event.inputs.version || '1.0.1' }}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Import Apple Developer ID certificate (optional)

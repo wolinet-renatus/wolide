@@ -7,7 +7,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-VERSION="${WOLIDE_VERSION:-0.1.0}"
+VERSION="${WOLIDE_VERSION:-1.0.1}"
 ARCH="${WOLIDE_ARCH:-x86_64}"
 SRC_BIN="${WOLIDE_SRC_BIN:-${REPO_ROOT}/target/release/wolide}"
 OUT_DIR="${REPO_ROOT}/dist/release"

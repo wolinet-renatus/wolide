@@ -37,7 +37,7 @@ fi
 R2_BUCKET="${R2_BUCKET:-wolinetai}"
 WOLIDE_RELEASE_BASE="${WOLIDE_RELEASE_BASE:-https://releases.wolinet.com/wolide}"
 WOLIDE_CHANNEL="${WOLIDE_CHANNEL:-stable}"
-WOLIDE_VERSION="${WOLIDE_VERSION:-0.1.0}"
+WOLIDE_VERSION="${WOLIDE_VERSION:-1.0.1}"
 ARTIFACTS_DIR="${ARTIFACTS_DIR:-${REPO_ROOT}/dist/release}"
 
 if [[ ! -d "${ARTIFACTS_DIR}" ]]; then

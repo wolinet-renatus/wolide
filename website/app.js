@@ -200,6 +200,17 @@ function shortSha(sha) {
   return typeof sha === "string" && sha.length >= 16 ? `SHA-256: ${sha.slice(0, 16)}…` : "";
 }
 
+function versionedUrl(asset, version) {
+  if (!asset || !asset.url) return "#downloads";
+  const tag =
+    typeof asset.sha256 === "string" && asset.sha256.length >= 8
+      ? asset.sha256.slice(0, 8)
+      : String(version || "");
+  if (!tag) return asset.url;
+  const sep = asset.url.includes("?") ? "&" : "?";
+  return `${asset.url}${sep}v=${encodeURIComponent(tag)}`;
+}
+
 async function hydrateReleaseManifest() {
   try {
     const response = await fetch(MANIFEST_URL, { cache: "no-store" });
@@ -256,7 +267,7 @@ async function hydrateReleaseManifest() {
       const dl = document.getElementById("dl-macos-arm64");
       const meta = document.getElementById("meta-macos-arm64");
       const sha = document.getElementById("sha-macos-arm64");
-      if (dl) dl.href = macArmAsset.url;
+      if (dl) dl.href = versionedUrl(macArmAsset, manifest.version);
       if (meta) meta.textContent = `v${manifest.version} · Apple Silicon (M1–M4) · ${formatBytes(macArmAsset.size)}`;
       if (sha && macArmAsset.sha256) sha.textContent = shortSha(macArmAsset.sha256);
     } else {
@@ -267,7 +278,7 @@ async function hydrateReleaseManifest() {
       const dl = document.getElementById("dl-macos-x64");
       const meta = document.getElementById("meta-macos-x64");
       const sha = document.getElementById("sha-macos-x64");
-      if (dl) dl.href = macIntelAsset.url;
+      if (dl) dl.href = versionedUrl(macIntelAsset, manifest.version);
       if (meta) meta.textContent = `v${manifest.version} · macOS Intel (x86_64) · ${formatBytes(macIntelAsset.size)}`;
       if (sha && macIntelAsset.sha256) sha.textContent = shortSha(macIntelAsset.sha256);
     } else {
@@ -278,9 +289,11 @@ async function hydrateReleaseManifest() {
       const dl = document.getElementById("dl-windows-x64");
       const meta = document.getElementById("meta-windows-x64");
       const sha = document.getElementById("sha-windows-x64");
-      if (dl) dl.href = windowsAsset.url;
+      const winGuide = document.getElementById("guide-windows-filename");
+      if (dl) dl.href = versionedUrl(windowsAsset, manifest.version);
       if (meta) meta.textContent = `v${manifest.version} · Windows 10 & 11 (64-bit) · ${formatBytes(windowsAsset.size)}`;
       if (sha && windowsAsset.sha256) sha.textContent = shortSha(windowsAsset.sha256);
+      if (winGuide && windowsAsset.path) winGuide.textContent = windowsAsset.path;
     } else {
       setCardBuilding("badge-windows-x64", "dl-windows-x64", "meta-windows-x64", "Windows Installer Building…");
     }
@@ -291,9 +304,9 @@ async function hydrateReleaseManifest() {
       const meta = document.getElementById("meta-linux-x64");
       const sha = document.getElementById("sha-linux-x64");
       const primaryLinux = linuxDebAsset || linuxTarAsset;
-      if (dlDeb && linuxDebAsset) dlDeb.href = linuxDebAsset.url;
+      if (dlDeb && linuxDebAsset) dlDeb.href = versionedUrl(linuxDebAsset, manifest.version);
       else if (dlDeb) dlDeb.style.display = "none";
-      if (dlTar && linuxTarAsset) dlTar.href = linuxTarAsset.url;
+      if (dlTar && linuxTarAsset) dlTar.href = versionedUrl(linuxTarAsset, manifest.version);
       else if (dlTar) dlTar.style.display = "none";
       if (meta) meta.textContent = `v${manifest.version} · Linux x64 (${formatBytes(primaryLinux.size)})`;
       if (sha && primaryLinux.sha256) sha.textContent = shortSha(primaryLinux.sha256);
@@ -309,20 +322,20 @@ async function hydrateReleaseManifest() {
     const primaryLabel = document.getElementById("primary-download-label");
     const heroChoice =
       detected === "windows" && windowsAsset
-        ? { asset: windowsAsset, label: "Download for Windows (x64)" }
+        ? { asset: windowsAsset, label: `Download v${manifest.version} for Windows (x64)` }
         : detected === "linux" && (linuxDebAsset || linuxTarAsset)
-          ? { asset: linuxDebAsset || linuxTarAsset, label: "Download for Linux (x64)" }
+          ? { asset: linuxDebAsset || linuxTarAsset, label: `Download v${manifest.version} for Linux (x64)` }
           : macUniversalAsset
-            ? { asset: macUniversalAsset, label: "Download for macOS (Universal)" }
+            ? { asset: macUniversalAsset, label: `Download v${manifest.version} for macOS (Universal)` }
             : detected === "macos-arm64" && macArmAsset
-              ? { asset: macArmAsset, label: "Download for macOS (Apple Silicon)" }
+              ? { asset: macArmAsset, label: `Download v${manifest.version} for macOS (Apple Silicon)` }
               : macIntelAsset
-                ? { asset: macIntelAsset, label: "Download for macOS (Intel)" }
+                ? { asset: macIntelAsset, label: `Download v${manifest.version} for macOS (Intel)` }
                 : macArmAsset
-                  ? { asset: macArmAsset, label: "Download for macOS" }
+                  ? { asset: macArmAsset, label: `Download v${manifest.version} for macOS` }
                   : null;
     if (heroChoice && primaryBtn && primaryLabel) {
-      primaryBtn.href = heroChoice.asset.url;
+      primaryBtn.href = versionedUrl(heroChoice.asset, manifest.version);
       primaryLabel.textContent = heroChoice.label;
     }
   } catch {
