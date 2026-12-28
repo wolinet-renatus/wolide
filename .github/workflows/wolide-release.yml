@@ -118,12 +118,16 @@ jobs:
         run: cargo build --release --package zed --bin wolide --target ${{ matrix.target }}
 
       - name: Import Apple Developer ID certificate (optional)
-        if: steps.meta.outputs.run == 'true' && runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_P12_BASE64 != ''
+        if: steps.meta.outputs.run == 'true' && runner.os == 'macOS'
         shell: bash
         env:
           APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
+          if [[ -z "${APPLE_CERTIFICATE_P12_BASE64:-}" ]]; then
+            echo "No Apple Developer ID certificate secret configured; using clean ad-hoc signing."
+            exit 0
+          fi
           KEYCHAIN_PATH="$RUNNER_TEMP/wolide-signing.keychain-db"
           KEYCHAIN_PASS="wolide-ci-$(date +%s)"
           echo "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
