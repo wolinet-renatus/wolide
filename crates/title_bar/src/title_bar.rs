@@ -479,10 +479,11 @@ impl TitleBar {
         );
         subscriptions.push(cx.observe(&user_store, |_a, _, cx| cx.notify()));
         let lm_registry = language_model::LanguageModelRegistry::global(cx);
-        subscriptions.push(cx.subscribe(
-            &lm_registry,
-            |_, _, _: &language_model::Event, cx| cx.notify(),
-        ));
+        subscriptions.push(
+            cx.subscribe(&lm_registry, |_, _, _: &language_model::Event, cx| {
+                cx.notify()
+            }),
+        );
         if let Some(workspace_entity) = workspace.weak_handle().upgrade() {
             subscriptions.push(cx.subscribe(
                 &workspace_entity,
@@ -1155,7 +1156,9 @@ impl TitleBar {
             client::Status::UpgradeRequired => {
                 let auto_updater = auto_update::AutoUpdater::get(cx);
                 let label = match auto_updater.map(|auto_update| auto_update.read(cx).status()) {
-                    Some(AutoUpdateStatus::Updated { .. }) => "Please restart Wolide to Collaborate",
+                    Some(AutoUpdateStatus::Updated { .. }) => {
+                        "Please restart Wolide to Collaborate"
+                    }
                     Some(AutoUpdateStatus::Installing { .. })
                     | Some(AutoUpdateStatus::Downloading { .. })
                     | Some(AutoUpdateStatus::Checking) => "Updating...",
@@ -1372,15 +1375,13 @@ impl TitleBar {
                     h_flex()
                         .gap_1()
                         .items_center()
-                        .child(
-                            Icon::new(IconName::Settings)
-                                .size(IconSize::Small)
-                                .color(if is_wolid_signed_in {
-                                    Color::Default
-                                } else {
-                                    Color::Muted
-                                }),
-                        )
+                        .child(Icon::new(IconName::Settings).size(IconSize::Small).color(
+                            if is_wolid_signed_in {
+                                Color::Default
+                            } else {
+                                Color::Muted
+                            },
+                        ))
                         .when(is_wolid_signed_in, |this| {
                             this.child(Indicator::dot().color(Color::Success))
                         }),
@@ -1454,7 +1455,9 @@ impl TitleBar {
                                     .w_full()
                                     .gap_1()
                                     .justify_between()
-                                    .child(Label::new("Restart to update Wolide").color(Color::Accent))
+                                    .child(
+                                        Label::new("Restart to update Wolide").color(Color::Accent),
+                                    )
                                     .child(
                                         Icon::new(IconName::Download)
                                             .size(IconSize::Small)
