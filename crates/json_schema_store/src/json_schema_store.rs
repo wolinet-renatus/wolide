@@ -14,7 +14,7 @@ use util::schemars::{AllowTrailingCommas, DefaultDenyUnknownFields};
 
 const SCHEMA_URI_PREFIX: &str = "zed://schemas/";
 
-const TSCONFIG_SCHEMA: &str = include_str!("schemas/tsconfig.json");
+const TSCONFIG_SCHEMA: &str = include_str!("schemas/tsconfig.schema.json");
 const PACKAGE_JSON_SCHEMA: &str = include_str!("schemas/package.json");
 
 static TASKS_SCHEMA: LazyLock<String> = LazyLock::new(|| {
