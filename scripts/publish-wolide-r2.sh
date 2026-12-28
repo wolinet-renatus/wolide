@@ -145,13 +145,34 @@ for file_path in sorted(artifacts_dir.iterdir()):
 if not assets:
     raise RuntimeError(f"No release installer archives found in {artifacts_dir}")
 
+# Merge with existing assets in latest.json when publishing additional platforms
+# for the same version (e.g. a Linux-only follow-up build) so earlier platforms stay listed.
+merged_by_path: dict[str, dict] = {}
+try:
+    import urllib.request
+    existing_url = f"{base_url}/{channel}/latest.json"
+    with urllib.request.urlopen(existing_url, timeout=15) as resp:
+        if resp.status == 200:
+            prev = json.loads(resp.read().decode("utf-8"))
+            if prev.get("version") == version and isinstance(prev.get("assets"), list):
+                for item in prev["assets"]:
+                    if isinstance(item, dict) and item.get("path"):
+                        merged_by_path[item["path"]] = item
+except Exception as exc:
+    print(f"  note: could not read previous manifest for merge ({exc}); writing fresh manifest")
+
+for asset in assets:
+    merged_by_path[asset["path"]] = asset
+
+final_assets = [merged_by_path[k] for k in sorted(merged_by_path.keys())]
+
 manifest_path = artifacts_dir / "latest.json"
 manifest = {
     "product": "wolide",
     "channel": channel,
     "version": version,
     "published_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    "assets": assets,
+    "assets": final_assets,
 }
 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 upload(manifest_path, f"wolide/{channel}/latest.json", content_type="application/json", cache_control="no-cache")

@@ -404,6 +404,24 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname === "/api/releases/latest.json" && request.method === "GET") {
+      const upstream = await fetch("https://releases.wolinet.com/wolide/stable/latest.json", {
+        cf: { cacheTtl: 0 },
+      });
+      if (!upstream.ok) {
+        return Response.json({ error: "manifest_unavailable" }, { status: 502 });
+      }
+      const body = await upstream.text();
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+
     if (
       (url.pathname === "/api/extensions" || url.pathname.startsWith("/api/extensions/")) &&
       request.method === "GET"

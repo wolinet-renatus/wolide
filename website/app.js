@@ -1,4 +1,4 @@
-const MANIFEST_URL = "https://releases.wolinet.com/wolide/stable/latest.json";
+const MANIFEST_URL = "/api/releases/latest.json";
 
 // Wolid Sovereign Identity Platform (OIDC + OAuth 2.0 Authorization Code + PKCE)
 const WOLID_ISSUER = "https://id.wolinet.com";
@@ -227,6 +227,28 @@ async function hydrateReleaseManifest() {
       (a) => a.path && a.path.includes("linux") && a.path.endsWith(".tar.gz"),
     );
 
+    function setCardBuilding(badgeId, btnId, metaId, label) {
+      const badge = document.getElementById(badgeId);
+      const btn = document.getElementById(btnId);
+      const meta = document.getElementById(metaId);
+      if (badge) {
+        badge.textContent = "Building";
+        badge.classList.remove("badge-live");
+        badge.classList.add("badge-soon");
+      }
+      if (btn) {
+        btn.href = "https://github.com/wolinet-renatus/wolide/actions";
+        btn.target = "_blank";
+        btn.rel = "noopener noreferrer";
+        btn.textContent = label;
+        btn.classList.remove("btn-primary");
+        btn.classList.add("btn-secondary");
+      }
+      if (meta) {
+        meta.textContent = `v${manifest.version} · Release build in progress`;
+      }
+    }
+
     if (macArmAsset) {
       const dl = document.getElementById("dl-macos-arm64");
       const meta = document.getElementById("meta-macos-arm64");
@@ -234,6 +256,8 @@ async function hydrateReleaseManifest() {
       if (dl) dl.href = macArmAsset.url;
       if (meta) meta.textContent = `v${manifest.version} · Apple Silicon (M1–M4) · ${formatBytes(macArmAsset.size)}`;
       if (sha && macArmAsset.sha256) sha.textContent = shortSha(macArmAsset.sha256);
+    } else {
+      setCardBuilding("badge-macos-arm64", "dl-macos-arm64", "meta-macos-arm64", "Build in progress…");
     }
 
     if (macIntelAsset) {
@@ -243,6 +267,8 @@ async function hydrateReleaseManifest() {
       if (dl) dl.href = macIntelAsset.url;
       if (meta) meta.textContent = `v${manifest.version} · macOS Intel (x86_64) · ${formatBytes(macIntelAsset.size)}`;
       if (sha && macIntelAsset.sha256) sha.textContent = shortSha(macIntelAsset.sha256);
+    } else {
+      setCardBuilding("badge-macos-x64", "dl-macos-x64", "meta-macos-x64", "Build in progress…");
     }
 
     if (windowsAsset) {
@@ -252,19 +278,26 @@ async function hydrateReleaseManifest() {
       if (dl) dl.href = windowsAsset.url;
       if (meta) meta.textContent = `v${manifest.version} · Windows 10 & 11 (64-bit) · ${formatBytes(windowsAsset.size)}`;
       if (sha && windowsAsset.sha256) sha.textContent = shortSha(windowsAsset.sha256);
+    } else {
+      setCardBuilding("badge-windows-x64", "dl-windows-x64", "meta-windows-x64", "Windows Installer Building…");
     }
 
-    if (linuxDebAsset) {
-      const dl = document.getElementById("dl-linux-deb");
+    if (linuxDebAsset || linuxTarAsset) {
+      const dlDeb = document.getElementById("dl-linux-deb");
+      const dlTar = document.getElementById("dl-linux-tar");
       const meta = document.getElementById("meta-linux-x64");
       const sha = document.getElementById("sha-linux-x64");
-      if (dl) dl.href = linuxDebAsset.url;
-      if (meta) meta.textContent = `v${manifest.version} · Linux x64 (.deb ${formatBytes(linuxDebAsset.size)})`;
-      if (sha && linuxDebAsset.sha256) sha.textContent = shortSha(linuxDebAsset.sha256);
-    }
-    if (linuxTarAsset) {
-      const dl = document.getElementById("dl-linux-tar");
-      if (dl) dl.href = linuxTarAsset.url;
+      const primaryLinux = linuxDebAsset || linuxTarAsset;
+      if (dlDeb && linuxDebAsset) dlDeb.href = linuxDebAsset.url;
+      else if (dlDeb) dlDeb.style.display = "none";
+      if (dlTar && linuxTarAsset) dlTar.href = linuxTarAsset.url;
+      else if (dlTar) dlTar.style.display = "none";
+      if (meta) meta.textContent = `v${manifest.version} · Linux x64 (${formatBytes(primaryLinux.size)})`;
+      if (sha && primaryLinux.sha256) sha.textContent = shortSha(primaryLinux.sha256);
+    } else {
+      setCardBuilding("badge-linux-x64", "dl-linux-deb", "meta-linux-x64", "Linux Package Building…");
+      const dlTar = document.getElementById("dl-linux-tar");
+      if (dlTar) dlTar.style.display = "none";
     }
 
     // Auto-select best primary hero download button for the visitor's OS
