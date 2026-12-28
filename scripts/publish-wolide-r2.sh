@@ -151,7 +151,8 @@ merged_by_path: dict[str, dict] = {}
 try:
     import urllib.request
     existing_url = f"{base_url}/{channel}/latest.json"
-    with urllib.request.urlopen(existing_url, timeout=15) as resp:
+    req = urllib.request.Request(existing_url, headers={"User-Agent": "Wolide-R2-Publisher/1.0"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
         if resp.status == 200:
             prev = json.loads(resp.read().decode("utf-8"))
             if prev.get("version") == version and isinstance(prev.get("assets"), list):
