@@ -76,16 +76,57 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "Ad-hoc signing Wolide.app..."
-codesign --force --deep --sign - "${APP_DIR}"
-codesign --verify --deep --strict "${APP_DIR}"
+ENTITLEMENTS="${REPO_ROOT}/crates/wolide/resources/zed.entitlements"
+SIGN_ID="${APPLE_SIGNING_IDENTITY:--}"
+
+if [[ "${SIGN_ID}" != "-" ]]; then
+  echo "Signing Wolide.app with Developer ID (${SIGN_ID}) and hardened runtime..."
+  codesign --force --options runtime --timestamp --entitlements "${ENTITLEMENTS}" --sign "${SIGN_ID}" "${APP_DIR}/Contents/MacOS/Wolide"
+  codesign --force --options runtime --timestamp --entitlements "${ENTITLEMENTS}" --sign "${SIGN_ID}" "${APP_DIR}"
+else
+  echo "Ad-hoc signing Wolide.app cleanly (supports System Settings -> Privacy & Security -> Open Anyway without Terminal)..."
+  codesign --force --entitlements "${ENTITLEMENTS}" --sign - "${APP_DIR}/Contents/MacOS/Wolide"
+  codesign --force --entitlements "${ENTITLEMENTS}" --sign - "${APP_DIR}"
+fi
+codesign --verify --strict --verbose=2 "${APP_DIR}"
 
 echo "Building compressed DMG..."
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "${STAGE_DIR}"' EXIT
 cp -R "${APP_DIR}" "${STAGE_DIR}/Wolide.app"
 ln -s /Applications "${STAGE_DIR}/Applications"
+cat > "${STAGE_DIR}/First Launch Guide (macOS).txt" <<'GUIDE'
+Installing Wolide on macOS (No Terminal Required)
+==================================================
+
+1. Drag "Wolide.app" into the "Applications" folder.
+2. Open "Wolide" from your Applications folder.
+3. If macOS displays a notice because Wolide is distributed directly
+   outside the Mac App Store:
+     a) Click "Done" (or "OK") on the dialog.
+     b) Open System Settings -> Privacy & Security.
+     c) Scroll down to the Security section and click "Open Anyway"
+        next to Wolide, then confirm with Touch ID / password.
+
+You only need to do this once — Wolide will open normally every time after.
+Support: https://docs.wolinet.com
+GUIDE
 hdiutil create -volname "Wolide" -srcfolder "${STAGE_DIR}" -ov -format UDZO "${DMG_PATH}" >/dev/null
+
+if [[ "${SIGN_ID}" != "-" ]]; then
+  echo "Signing DMG with Developer ID..."
+  codesign --force --timestamp --sign "${SIGN_ID}" "${DMG_PATH}"
+  if [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
+    echo "Submitting DMG for Apple Notarization..."
+    xcrun notarytool submit "${DMG_PATH}" \
+      --apple-id "${APPLE_ID}" \
+      --team-id "${APPLE_TEAM_ID}" \
+      --password "${APPLE_APP_SPECIFIC_PASSWORD}" \
+      --wait
+    xcrun stapler staple "${DMG_PATH}"
+    xcrun stapler validate "${DMG_PATH}"
+  fi
+fi
 
 echo "Generating latest.json manifest..."
 python3 - "${OUT_DIR}" "${VERSION}" "${ARCH}" <<'PY'
