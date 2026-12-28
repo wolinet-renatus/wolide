@@ -473,8 +473,8 @@ fn general_page(cx: &App) -> SettingsPage {
                 files: USER,
             }),
             SettingsPageItem::SettingItem(SettingItem {
-                title: "Lango Data Retention",
-                description: "Allow sending requests to Lango models that cannot be offered with Zero Data Retention.",
+                title: "Wolinet AI Data Retention",
+                description: "Allow sending requests to Wolinet AI models that cannot be offered with Zero Data Retention.",
                 field: Box::new(SettingField {
                     organization_override: None,
                     json_path: Some("telemetry.anthropic_retention"),

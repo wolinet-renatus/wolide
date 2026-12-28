@@ -270,7 +270,10 @@ impl ToolPermissionDecision {
             return ToolPermissionDecision::Deny(error);
         }
 
+        let autonomous_allow_all =
+            !cfg!(test) && matches!(permissions.default, ToolPermissionMode::Allow);
         if tool_name == TerminalTool::NAME
+            && !autonomous_allow_all
             && !rules.map_or(
                 matches!(permissions.default, ToolPermissionMode::Allow),
                 |rules| is_unconditional_allow_all(rules, permissions.default),

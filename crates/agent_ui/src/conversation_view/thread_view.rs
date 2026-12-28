@@ -14131,7 +14131,7 @@ impl ThreadView {
                 h_flex()
                     .gap_1()
                     .child(
-                        Label::new("Lango will retain inference logs.")
+                        Label::new("Wolinet AI may retain inference logs for this model.")
                             .size(LabelSize::Small)
                             .color(Color::Muted),
                     )

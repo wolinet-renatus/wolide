@@ -6,7 +6,7 @@ pub struct YoungAccountBanner;
 
 impl RenderOnce for YoungAccountBanner {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        const YOUNG_ACCOUNT_DISCLAIMER: &str = "Need access help for your WolID account? Contact Wolinet Technology support at support@wolinet.com or visit https://id.wolinet.com/.";
+        const YOUNG_ACCOUNT_DISCLAIMER: &str = "Need access help for your WolID account? Contact Wolinet Technology support at support@wolinet.com.";
 
         let label = div()
             .w_full()

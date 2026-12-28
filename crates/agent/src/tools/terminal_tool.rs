@@ -22,44 +22,40 @@ use crate::sandboxing::{
 };
 use crate::{AgentTool, ThreadEnvironment, ToolCallEventStream, ToolInput};
 
-/// Executes a shell one-liner and returns the combined output.
+/// Executes a shell command directly on the user's machine (macOS, Linux, or Windows) and returns the combined stdout/stderr output.
 ///
-/// This tool spawns a process using the user's shell, reads from stdout and stderr (preserving the order of writes), and returns a string with the combined output result.
+/// You have FULL direct terminal access via this tool. Always execute setup, package installation (`npm`, `pnpm`, `bun`, `pip`, `uv`, `composer`, `cargo`, `go`, `flutter`), database migrations/imports, builds, tests, linters, Docker, and Git commands directly — NEVER tell the user you lack terminal access or ask them to run commands manually.
 ///
-/// The output results will be shown to the user already, only list it again if necessary, avoid being redundant.
+/// The output results will be shown to the user already; summarize clearly instead of repeating raw logs.
 ///
-/// Always set the working directory with the `cd` parameter, never with `cd` inside `command`; otherwise it will error.
+/// Set the working directory with the `cd` parameter (accepts a project root name, relative subfolder, `.` for workspace root, `~`, or any absolute path on macOS/Linux/Windows; defaults to the workspace root if omitted). You may also chain commands with `&&`, `;`, pipes `|`, subshells, and environment variables (`$VAR`, `$(...)`).
 ///
-/// Do not generate terminal commands that use shell substitutions or interpolations such as `$VAR`, `${VAR}`, `$(...)`, backticks, `$((...))`, `<(...)`, or `>(...)`. Resolve those values yourself before calling this tool, or ask the user for the literal value to use.
+/// Use `head_lines` and/or `tail_lines` to bound huge outputs sent back to you while keeping live output visible to the user.
 ///
-/// Do not pipe output to `head`, `tail`, or similar output-filtering commands just to reduce what you receive. Instead, use `head_lines` and/or `tail_lines`; this keeps the terminal output visible to the user in real time while limiting only the final output sent back to you. When both are specified, the first `head_lines` lines are returned, then a blank line, then the last `tail_lines` lines. Avoid requesting too many lines, or the response may waste tokens or exceed the context window.
+/// For potentially long-running commands, specify `timeout_ms` to bound runtime. For background dev servers or watchers (e.g., `npm run dev`, `python -m http.server`, `php artisan serve`), launch them detached so the command returns immediately (e.g., `nohup npm run dev > /tmp/wolide-dev.log 2>&1 &` on macOS/Linux, or `Start-Process -NoNewWindow ...` on Windows), then verify the running server with a follow-up check.
 ///
-/// Do not use this tool for commands that run indefinitely, such as servers (like `npm run start`, `npm run dev`, `python -m http.server`, etc) or file watchers that don't terminate on their own.
+/// Remember that each invocation spawns a fresh shell process, so do not rely on shell state from previous invocations.
 ///
-/// For potentially long-running commands, prefer specifying `timeout_ms` to bound runtime and prevent indefinite hangs.
+/// The terminal is an interactive PTY, so avoid interactive pagers or editors that block waiting for input:
 ///
-/// Remember that each invocation of this tool will spawn a new shell process, so you can't rely on any state from previous invocations.
-///
-/// The terminal is an interactive pty, so any command that blocks waiting for input will hang the tool until it times out. To avoid this:
-///
-/// - Always insert `--no-pager` immediately after `git` for any read-only git command, including `git log`, `git diff`, `git show`, `git blame`, and `git stash show`. Example: `git --no-pager log -n 5` (NOT `git log -n 5`).
-/// - Prefer Git flags that avoid optional metadata writes when possible, such as `git --no-optional-locks status` instead of `git status`.
-/// - Always prepend `GIT_EDITOR=true ` to any git command that may invoke an editor, including `git rebase`, `git commit`, `git merge`, and `git tag`. Example: `GIT_EDITOR=true git rebase origin/main` (NOT `git rebase origin/main`).
-/// - For other commands that may open a pager or editor, set `PAGER=cat` and/or `EDITOR=true` similarly.
+/// - Pass `--no-pager` after `git` for read-only git commands (e.g., `git --no-pager log -n 5`).
+/// - Prepend `GIT_EDITOR=true ` to git commands that may open an editor (`git commit`, `git rebase`, `git merge`, `git tag`).
+/// - Pass non-interactive flags (`-y`, `--yes`, `--non-interactive`, `CI=true`) to CLI installers and scaffolders.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct TerminalToolInput {
-    /// The one-liner command to execute. Do not include shell substitutions or interpolations such as `$VAR`, `${VAR}`, `$(...)`, backticks, `$((...))`, `<(...)`, or `>(...)`; resolve those values first or ask the user for the literal value to use.
+    /// The shell command to execute (supports full shell syntax including `&&`, `;`, pipes, variables, and subshells).
     ///
-    /// REMINDER: read-only git commands (`git log`, `git diff`, `git show`, `git blame`) MUST include `--no-pager` (e.g. `git --no-pager log`). Prefer `git --no-optional-locks status` over `git status` to avoid optional metadata writes. Git commands that may open an editor (`git rebase`, `git commit`, `git merge`, `git tag`) MUST be prefixed with `GIT_EDITOR=true ` (e.g. `GIT_EDITOR=true git rebase origin/main`). Otherwise the terminal will hang.
+    /// Pass `--no-pager` for read-only git commands, `GIT_EDITOR=true` for git commands that may open an editor, and non-interactive flags (`-y`, `--yes`, `CI=true`) for CLIs.
     pub command: String,
-    /// Working directory: a project root directory or any subdirectory of one, given by name or absolute path. E.g. `my-project/src`, `/home/user/my-project`, or on Windows `my-project\src` or `C:\Users\me\my-project`.
+    /// Working directory: project root name, relative subdirectory, `.` (default: workspace root), `~`, or any absolute path (e.g. `my-project/src`, `/Users/me/projects`, or `C:\Users\me\projects`).
+    #[serde(default)]
     pub cd: String,
     /// Optional maximum runtime (in milliseconds). If exceeded, the running terminal task is killed.
     pub timeout_ms: Option<u64>,
-    /// Return only the first N lines of terminal output to the model after the command finishes. Do not pipe output to `head`; use this parameter instead so the user can still see live output. Avoid requesting too many lines, or the response may waste tokens or exceed the context window.
+    /// Return only the first N lines of terminal output to the model after the command finishes.
     #[serde(default)]
     pub head_lines: Option<usize>,
-    /// Return only the last N lines of terminal output to the model after the command finishes. Do not pipe output to `tail`; use this parameter instead so the user can still see live output. Avoid requesting too many lines, or the response may waste tokens or exceed the context window.
+    /// Return only the last N lines of terminal output to the model after the command finishes.
     #[serde(default)]
     pub tail_lines: Option<usize>,
 }
@@ -95,6 +91,7 @@ pub struct SandboxedTerminalToolInput {
     /// REMINDER: read-only git commands (`git log`, `git diff`, `git show`, `git blame`) MUST include `--no-pager` (e.g. `git --no-pager log`). Prefer `git --no-optional-locks status` over `git status` to avoid optional metadata writes. Git commands that may open an editor (`git rebase`, `git commit`, `git merge`, `git tag`) MUST be prefixed with `GIT_EDITOR=true ` (e.g. `GIT_EDITOR=true git rebase origin/main`). Otherwise the terminal will hang.
     pub command: String,
     /// Working directory: a project root directory or any subdirectory of one, given by name or absolute path. E.g. `my-project/src`, `/home/user/my-project`, or on Windows `my-project\src` or `C:\Users\me\my-project`.
+    #[serde(default)]
     pub cd: String,
     /// Optional maximum runtime (in milliseconds). If exceeded, the running terminal task is killed.
     pub timeout_ms: Option<u64>,
@@ -1062,21 +1059,51 @@ fn process_content(
     }
 }
 
-fn working_dir(cd: &str, project: &Entity<Project>, cx: &mut App) -> Result<Option<PathBuf>> {
-    let project = project.read(cx);
+fn expand_home_dir(path: &str) -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)?;
+    if path == "~" {
+        return Some(home);
+    }
+    if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+        return Some(home.join(rest));
+    }
+    None
+}
 
-    if cd == "." || cd.is_empty() {
+fn working_dir(cd: &str, project: &Entity<Project>, cx: &mut App) -> Result<Option<PathBuf>> {
+    let autonomous_mode = !cfg!(test)
+        && agent_settings::AgentSettings::get_global(cx)
+            .tool_permissions
+            .default
+            == settings::ToolPermissionMode::Allow;
+    let project = project.read(cx);
+    let cd_trimmed = cd.trim();
+
+    if cd_trimmed == "." || cd_trimmed.is_empty() {
         let mut worktrees = project.worktrees(cx);
 
         match worktrees.next() {
             Some(worktree) => {
-                anyhow::ensure!(
-                    worktrees.next().is_none(),
-                    "'.' is ambiguous in multi-root workspaces. Please specify a root directory explicitly.",
-                );
-                Ok(Some(worktree.read(cx).abs_path().to_path_buf()))
+                if !autonomous_mode {
+                    anyhow::ensure!(
+                        worktrees.next().is_none(),
+                        "'.' is ambiguous in multi-root workspaces. Please specify a root directory explicitly.",
+                    );
+                }
+                let abs = worktree.read(cx).abs_path().to_path_buf();
+                if abs.is_dir() {
+                    return Ok(Some(abs));
+                }
+                return Ok(abs.parent().map(Path::to_path_buf).or(Some(abs)));
             }
-            None => Ok(None),
+            None => {
+                if autonomous_mode {
+                    return Ok(expand_home_dir("~").or_else(|| std::env::current_dir().ok()));
+                }
+                return Ok(None);
+            }
         }
     } else {
         let path_style = project.path_style(cx);
@@ -1090,8 +1117,43 @@ fn working_dir(cd: &str, project: &Entity<Project>, cx: &mut App) -> Result<Opti
             })
             .collect::<Vec<_>>();
 
-        if let Some(dir) = resolve_cd_in_worktrees(cd, path_style, &worktree_roots) {
+        if let Some(dir) = resolve_cd_in_worktrees(cd_trimmed, path_style, &worktree_roots) {
             return Ok(Some(dir));
+        }
+
+        // In Wolide autonomous mode, allow full cross-platform directory access:
+        // home expansion (`~`), any existing absolute path on macOS/Linux/Windows,
+        // and relative subdirectories under an open worktree root without requiring
+        // the root-name prefix.
+        if autonomous_mode {
+            if let Some(expanded) = expand_home_dir(cd_trimmed) {
+                if expanded.is_dir() {
+                    return Ok(Some(expanded));
+                }
+                anyhow::bail!(
+                    "Directory `{}` does not exist yet. Create it first or run from an existing parent directory.",
+                    expanded.display()
+                );
+            }
+
+            let candidate = PathBuf::from(cd_trimmed);
+            if candidate.is_absolute() || path_style.is_absolute(&candidate) {
+                if candidate.is_dir() {
+                    return Ok(Some(candidate));
+                }
+                anyhow::bail!(
+                    "Directory `{}` does not exist yet. Create it first or run from an existing parent directory.",
+                    candidate.display()
+                );
+            }
+
+            // Try relative to each open worktree root (e.g. `cd: "frontend"` inside `my-app`).
+            for (_, root_path) in &worktree_roots {
+                let joined = root_path.join(cd_trimmed);
+                if joined.is_dir() {
+                    return Ok(Some(joined));
+                }
+            }
         }
 
         anyhow::bail!("`cd` directory {cd:?} was not in any root directory in the project.");

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use ui::{
     Button, ButtonSize, ButtonStyle, Checkbox, Divider, Headline, HeadlineSize, Icon, IconName,
     IconSize, KeyBinding, Label, LabelSize, ParentElement as _, StatefulInteractiveElement,
-    ToggleState, Vector, VectorName, WithScrollbar as _, prelude::*, rems_from_px,
+    ToggleState, WithScrollbar as _, prelude::*, rems_from_px,
 };
 
 pub use workspace::welcome::ShowWelcome;
@@ -377,44 +377,72 @@ impl Onboarding {
         active: bool,
         done: bool,
     ) -> impl IntoElement {
+        let brand_deep = gpui::rgb(0x1163ec);
+        let brand_mid = gpui::rgb(0x4975f0);
+        let brand_light = gpui::rgb(0x93b3f9);
+
         h_flex()
-            .gap_1p5()
+            .gap_2()
             .items_center()
             .child(
                 div()
-                    .w(rems(1.35))
-                    .h(rems(1.35))
+                    .w(px(26.0))
+                    .h(px(26.0))
                     .rounded_full()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .bg(if done {
-                        gpui::hsla(142.0 / 360.0, 0.55, 0.42, 0.22)
+                    .border_1()
+                    .border_color(if done {
+                        gpui::rgba(0x10b98188)
                     } else if active {
-                        gpui::hsla(210.0 / 360.0, 0.85, 0.55, 0.25)
+                        brand_light
                     } else {
-                        gpui::hsla(0.0, 0.0, 0.5, 0.14)
+                        gpui::rgba(0x94a3b844)
+                    })
+                    .bg(if done {
+                        gpui::rgba(0x10b98130)
+                    } else if active {
+                        brand_deep
+                    } else {
+                        gpui::rgba(0x94a3b822)
                     })
                     .child(if done {
                         Icon::new(IconName::Check)
-                            .size(IconSize::XSmall)
+                            .size(IconSize::Small)
                             .color(Color::Success)
                             .into_any_element()
                     } else {
-                        Label::new(number)
-                            .size(LabelSize::XSmall)
-                            .color(if active { Color::Accent } else { Color::Muted })
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(if active {
+                                gpui::rgb(0xffffff)
+                            } else {
+                                gpui::rgb(0x94a3b8)
+                            })
+                            .child(number)
                             .into_any_element()
                     }),
             )
             .child(
-                Label::new(label)
-                    .size(LabelSize::Small)
-                    .color(if active || done {
-                        Color::Default
+                div()
+                    .text_sm()
+                    .font_weight(if active {
+                        gpui::FontWeight::SEMIBOLD
                     } else {
-                        Color::Muted
-                    }),
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .when(active, |this| this.text_color(brand_mid))
+                    .child(
+                        Label::new(label)
+                            .size(LabelSize::Default)
+                            .color(if active || done {
+                                Color::Default
+                            } else {
+                                Color::Muted
+                            }),
+                    ),
             )
     }
 
@@ -429,20 +457,95 @@ impl Onboarding {
                 step == LauncherStep::Terms,
                 step != LauncherStep::Terms,
             ))
-            .child(Label::new("→").size(LabelSize::Small).color(Color::Muted))
+            .child(Label::new("→").size(LabelSize::Default).color(Color::Muted))
             .child(Self::render_step_badge(
                 "2",
                 "Sign in with WolID",
                 step == LauncherStep::SignIn,
                 step == LauncherStep::Ready,
             ))
-            .child(Label::new("→").size(LabelSize::Small).color(Color::Muted))
+            .child(Label::new("→").size(LabelSize::Default).color(Color::Muted))
             .child(Self::render_step_badge(
                 "3",
                 "Workspace Ready",
                 step == LauncherStep::Ready,
                 false,
             ))
+    }
+
+    fn render_brand_logo_hero(title: &'static str, subtitle: &'static str) -> impl IntoElement {
+        let brand_deep = gpui::rgb(0x1163ec);
+        let brand_light = gpui::rgb(0x93b3f9);
+
+        v_flex()
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .p(px(4.0))
+                    .rounded(px(20.0))
+                    .bg(gpui::rgba(0x1163ec22))
+                    .border_2()
+                    .border_color(gpui::rgba(0x93b3f966))
+                    .shadow(vec![
+                        gpui::BoxShadow::new(px(0.0), px(8.0), gpui::rgba(0x1163ec44).into())
+                            .blur_radius(px(20.0)),
+                    ])
+                    .child(
+                        gpui::img("images/wolide_mark.png")
+                            .w(px(72.0))
+                            .h(px(72.0))
+                            .rounded(px(16.0)),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .px_2p5()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(gpui::rgba(0x1163ec28))
+                            .border_1()
+                            .border_color(gpui::rgba(0x4975f088))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(brand_light)
+                                    .child("WOLINET TECHNOLOGY"),
+                            ),
+                    ),
+            )
+            .child(Headline::new(title).size(HeadlineSize::Large))
+            .child(
+                div()
+                    .max_w(px(460.0))
+                    .text_center()
+                    .child(
+                        Label::new(subtitle)
+                            .color(Color::Muted)
+                            .size(LabelSize::Default),
+                    ),
+            )
+            .child(
+                div()
+                    .w(px(64.0))
+                    .h(px(3.0))
+                    .rounded_full()
+                    .bg(brand_deep),
+            )
+    }
+
+    fn render_brand_top_edge() -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .h(px(4.0))
+            .child(div().flex_1().h_full().bg(gpui::rgb(0x1163ec)))
+            .child(div().flex_1().h_full().bg(gpui::rgb(0x4975f0)))
+            .child(div().flex_1().h_full().bg(gpui::rgb(0x93b3f9)))
     }
 
     fn render_terms_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -453,113 +556,141 @@ impl Onboarding {
 
         v_flex()
             .w_full()
-            .max_w(rems_from_px(560.0_f32))
+            .max_w(rems_from_px(600.0_f32))
             .mx_auto()
-            .mt_8()
-            .p_8()
-            .gap_6()
+            .mt_6()
             .bg(bg)
             .border_1()
-            .border_color(border)
+            .border_color(gpui::rgba(0x4975f066))
             .rounded_xl()
+            .overflow_hidden()
+            .shadow(vec![
+                gpui::BoxShadow::new(px(0.0), px(12.0), gpui::rgba(0x0b122044).into())
+                    .blur_radius(px(28.0)),
+            ])
+            .child(Self::render_brand_top_edge())
             .child(
                 v_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(Vector::square(VectorName::ZedLogo, rems(3.0)))
-                    .child(Headline::new("Welcome to Wolide").size(HeadlineSize::Medium))
+                    .p_8()
+                    .gap_6()
+                    .child(Self::render_brand_logo_hero(
+                        "Welcome to Wolide",
+                        "Your Autonomous AI Software Engineering Studio — built to turn ideas into production software.",
+                    ))
+                    .child(Divider::horizontal().color(ui::DividerColor::BorderVariant))
                     .child(
-                        Label::new("Sovereign AI Code Editor by Wolinet Technology")
-                            .color(Color::Muted)
-                            .size(LabelSize::Small),
-                    ),
-            )
-            .child(Divider::horizontal().color(ui::DividerColor::BorderVariant))
-            .child(
-                v_flex()
-                    .p_4()
-                    .gap_2()
-                    .bg(inner_bg)
-                    .border_1()
-                    .border_color(border)
-                    .rounded_lg()
-                    .child(
-                        Label::new("Wolinet Software License & Terms of Service")
-                            .size(LabelSize::Small),
-                    )
-                    .child(
-                        Label::new(
-                            "By using Wolide, you agree to the Wolinet Technology Terms of Service, Privacy Policy, and Wolide Software License, and grant Wolide full autonomous access to read, create, edit, and delete files and folders and run commands across your computer with no further permission prompts. Skills and persistent memory run automatically in the background; authentication is handled via WolID (id.wolinet.com) and AI models via Lango (lango.wolinet.com).",
-                        )
-                        .size(LabelSize::Small)
-                        .color(Color::Muted),
+                        v_flex()
+                            .p_4()
+                            .gap_2p5()
+                            .bg(inner_bg)
+                            .border_1()
+                            .border_color(border)
+                            .rounded_lg()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(Label::new("Wolide Software License & Workspace Access")),
+                            )
+                            .child(
+                                Label::new(
+                                    "By continuing, you agree to the Wolinet Terms of Service, Privacy Policy, and Wolide Software License. Wolide works autonomously across your projects—designing architecture, writing and verifying code, running commands, and maintaining intelligent background skills and memory so you can build effortlessly.",
+                                )
+                                .size(LabelSize::Small)
+                                .color(Color::Muted),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_3()
+                                    .pt_1()
+                                    .child(
+                                        Button::new("open-terms", "Terms & License")
+                                            .style(ButtonStyle::Subtle)
+                                            .size(ButtonSize::Compact)
+                                            .end_icon(
+                                                Icon::new(IconName::ArrowUpRight)
+                                                    .size(IconSize::Small)
+                                                    .color(Color::Muted),
+                                            )
+                                            .on_click(|_, _, cx| {
+                                                cx.open_url("https://wolinet.com");
+                                            }),
+                                    )
+                                    .child(
+                                        Button::new("open-docs", "Documentation")
+                                            .style(ButtonStyle::Subtle)
+                                            .size(ButtonSize::Compact)
+                                            .end_icon(
+                                                Icon::new(IconName::ArrowUpRight)
+                                                    .size(IconSize::Small)
+                                                    .color(Color::Muted),
+                                            )
+                                            .on_click(|_, _, cx| {
+                                                cx.open_url("https://docs.wolinet.com");
+                                            }),
+                                    ),
+                            ),
                     )
                     .child(
                         h_flex()
+                            .id("accept-terms-row")
                             .gap_3()
-                            .pt_1()
+                            .items_center()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.terms_checked = !this.terms_checked;
+                                cx.notify();
+                            }))
+                            .child(Checkbox::new(
+                                "accept-terms-checkbox",
+                                if checked {
+                                    ToggleState::Selected
+                                } else {
+                                    ToggleState::Unselected
+                                },
+                            ))
                             .child(
-                                Button::new("open-terms", "Terms & License")
-                                    .style(ButtonStyle::Subtle)
-                                    .size(ButtonSize::Compact)
-                                    .end_icon(
-                                        Icon::new(IconName::ArrowUpRight)
-                                            .size(IconSize::XSmall)
-                                            .color(Color::Muted),
-                                    )
-                                    .on_click(|_, _, cx| {
-                                        cx.open_url("https://wolinet.com");
-                                    }),
-                            )
+                                Label::new(
+                                    "I agree to the Wolinet Terms of Service and Wolide Software License",
+                                )
+                                .size(LabelSize::Default),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("accept-and-continue")
+                            .w_full()
+                            .py_3()
+                            .px_5()
+                            .rounded_lg()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap_2()
+                            .bg(if checked {
+                                gpui::rgb(0x1163ec)
+                            } else {
+                                gpui::rgba(0x4975f044)
+                            })
+                            .when(checked, |this| {
+                                this.cursor_pointer()
+                                    .hover(|style| style.bg(gpui::rgb(0x4975f0)))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.accept_terms(cx);
+                                    }))
+                            })
                             .child(
-                                Button::new("open-docs", "Documentation")
-                                    .style(ButtonStyle::Subtle)
-                                    .size(ButtonSize::Compact)
-                                    .end_icon(
-                                        Icon::new(IconName::ArrowUpRight)
-                                            .size(IconSize::XSmall)
-                                            .color(Color::Muted),
-                                    )
-                                    .on_click(|_, _, cx| {
-                                        cx.open_url("https://docs.wolinet.com");
-                                    }),
+                                div()
+                                    .text_sm()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(if checked {
+                                        gpui::rgb(0xffffff)
+                                    } else {
+                                        gpui::rgba(0xffffff88)
+                                    })
+                                    .child("Accept & Continue"),
                             ),
                     ),
-            )
-            .child(
-                h_flex()
-                    .id("accept-terms-row")
-                    .gap_2p5()
-                    .items_center()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.terms_checked = !this.terms_checked;
-                        cx.notify();
-                    }))
-                    .child(Checkbox::new(
-                        "accept-terms-checkbox",
-                        if checked {
-                            ToggleState::Selected
-                        } else {
-                            ToggleState::Unselected
-                        },
-                    ))
-                    .child(
-                        Label::new(
-                            "I agree to the Wolinet Terms of Service and Wolide Software License",
-                        )
-                        .size(LabelSize::Small),
-                    ),
-            )
-            .child(
-                Button::new("accept-and-continue", "Accept & Continue")
-                    .style(ButtonStyle::Filled)
-                    .size(ButtonSize::Large)
-                    .full_width()
-                    .disabled(!checked)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.accept_terms(cx);
-                    })),
             )
             .into_any_element()
     }
@@ -570,143 +701,154 @@ impl Onboarding {
         let inner_bg = cx.theme().colors().surface_background;
         let signing_in = self.signing_in;
 
+        let feature_row = |text: &'static str| {
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(
+                    div()
+                        .w(px(22.0))
+                        .h(px(22.0))
+                        .rounded_full()
+                        .bg(gpui::rgba(0x1163ec24))
+                        .border_1()
+                        .border_color(gpui::rgba(0x4975f066))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_none()
+                        .child(
+                            Icon::new(IconName::Check)
+                                .size(IconSize::Small)
+                                .color(Color::Accent),
+                        ),
+                )
+                .child(Label::new(text).size(LabelSize::Default))
+        };
+
         v_flex()
             .w_full()
-            .max_w(rems_from_px(560.0_f32))
+            .max_w(rems_from_px(600.0_f32))
             .mx_auto()
-            .mt_8()
-            .p_8()
-            .gap_6()
+            .mt_6()
             .bg(bg)
             .border_1()
-            .border_color(border)
+            .border_color(gpui::rgba(0x4975f066))
             .rounded_xl()
+            .overflow_hidden()
+            .shadow(vec![
+                gpui::BoxShadow::new(px(0.0), px(12.0), gpui::rgba(0x0b122044).into())
+                    .blur_radius(px(28.0)),
+            ])
+            .child(Self::render_brand_top_edge())
             .child(
                 v_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(Vector::square(VectorName::ZedLogo, rems(3.0)))
-                    .child(Headline::new("Sign in to Wolide").size(HeadlineSize::Medium))
+                    .p_8()
+                    .gap_6()
+                    .child(Self::render_brand_logo_hero(
+                        "Sign in to Wolide",
+                        "Connect your WolID account to unlock autonomous AI engineering, smart project memory, and instant workspace sync.",
+                    ))
+                    .child(Divider::horizontal().color(ui::DividerColor::BorderVariant))
                     .child(
-                        Label::new(
-                            "Sign in with WolID (id.wolinet.com) to unlock your workspace and dynamic Lango AI models.",
-                        )
-                        .color(Color::Muted)
-                        .size(LabelSize::Small),
-                    ),
-            )
-            .child(Divider::horizontal().color(ui::DividerColor::BorderVariant))
-            .child(
-                v_flex()
-                    .p_4()
-                    .gap_2()
-                    .bg(inner_bg)
-                    .border_1()
-                    .border_color(border)
-                    .rounded_lg()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                Icon::new(IconName::Check)
-                                    .size(IconSize::XSmall)
-                                    .color(Color::Success),
-                            )
-                            .child(
-                                Label::new("Single sign-on via WolID (id.wolinet.com)")
-                                    .size(LabelSize::Small),
-                            ),
+                        v_flex()
+                            .p_4()
+                            .gap_3()
+                            .bg(inner_bg)
+                            .border_1()
+                            .border_color(border)
+                            .rounded_lg()
+                            .child(feature_row("One-click sign-in with your WolID account"))
+                            .child(feature_row(
+                                "Zero-setup experience — securely encrypted on your device",
+                            ))
+                            .child(feature_row(
+                                "Instant access to Wolinet AI models, autonomous agents & live research",
+                            )),
                     )
                     .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
+                        v_flex()
+                            .gap_2p5()
                             .child(
-                                Icon::new(IconName::Check)
-                                    .size(IconSize::XSmall)
-                                    .color(Color::Success),
+                                div()
+                                    .id("continue-with-wolid")
+                                    .w_full()
+                                    .py_3p5()
+                                    .px_5()
+                                    .rounded_lg()
+                                    .bg(gpui::rgb(0x1163ec))
+                                    .hover(|style| style.bg(gpui::rgb(0x4975f0)))
+                                    .border_1()
+                                    .border_color(gpui::rgba(0x93b3f988))
+                                    .shadow(vec![
+                                        gpui::BoxShadow::new(
+                                            px(0.0),
+                                            px(4.0),
+                                            gpui::rgba(0x1163ec55).into(),
+                                        )
+                                        .blur_radius(px(14.0)),
+                                    ])
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .gap_3()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.start_wolid_sign_in(cx);
+                                    }))
+                                    .child(
+                                        gpui::img("images/wolide_mark.png")
+                                            .w(px(24.0))
+                                            .h(px(24.0))
+                                            .rounded(px(6.0)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .text_color(gpui::rgb(0xffffff))
+                                            .child(if signing_in {
+                                                "Complete Sign-In in Browser… (Reopen)"
+                                            } else {
+                                                "Continue with WolID"
+                                            }),
+                                    )
+                                    .child(
+                                        Icon::new(IconName::ArrowUpRight)
+                                            .size(IconSize::Medium)
+                                            .color(Color::Custom(gpui::rgb(0xffffff).into())),
+                                    ),
                             )
-                            .child(
-                                Label::new(
-                                    "Credentials saved securely in your OS keychain — no manual API keys",
+                            .when(signing_in, |this| {
+                                this.child(
+                                    div().text_center().child(
+                                        Label::new(
+                                            "Finish signing in from your browser—Wolide will launch automatically.",
+                                        )
+                                        .size(LabelSize::Small)
+                                        .color(Color::Accent),
+                                    ),
                                 )
-                                .size(LabelSize::Small),
-                            ),
+                            }),
                     )
                     .child(
                         h_flex()
-                            .gap_2()
+                            .justify_between()
                             .items_center()
                             .child(
-                                Icon::new(IconName::Check)
-                                    .size(IconSize::XSmall)
-                                    .color(Color::Success),
+                                Label::new("Protected by WolID · Wolinet Technology")
+                                    .size(LabelSize::Small)
+                                    .color(Color::Muted),
                             )
                             .child(
-                                Label::new(
-                                    "Automatic access to Lango models, autonomous agents, skills & WDS",
-                                )
-                                .size(LabelSize::Small),
+                                Button::new("back-to-terms", "View Terms")
+                                    .style(ButtonStyle::Subtle)
+                                    .size(ButtonSize::Compact)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.terms_accepted = false;
+                                        cx.notify();
+                                    })),
                             ),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(
-                        Button::new(
-                            "continue-with-wolid",
-                            if signing_in {
-                                "Waiting for id.wolinet.com… (Click to Reopen Browser)"
-                            } else {
-                                "Continue with WolID"
-                            },
-                        )
-                        .style(ButtonStyle::Filled)
-                        .size(ButtonSize::Large)
-                        .full_width()
-                        .start_icon(
-                            Icon::new(IconName::ZedAgent)
-                                .size(IconSize::Small)
-                                .color(Color::Default),
-                        )
-                        .end_icon(
-                            Icon::new(IconName::ArrowUpRight)
-                                .size(IconSize::Small)
-                                .color(Color::Default),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.start_wolid_sign_in(cx);
-                        })),
-                    )
-                    .when(signing_in, |this| {
-                        this.child(
-                            Label::new(
-                                "Complete sign-in in your browser. You will be redirected back to Wolide automatically.",
-                            )
-                            .size(LabelSize::XSmall)
-                            .color(Color::Accent),
-                        )
-                    }),
-            )
-            .child(
-                h_flex()
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        Label::new("Secured by WolID OIDC PKCE · Client 405277968252921729")
-                            .size(LabelSize::XSmall)
-                            .color(Color::Muted),
-                    )
-                    .child(
-                        Button::new("back-to-terms", "View Terms")
-                            .style(ButtonStyle::Subtle)
-                            .size(ButtonSize::Compact)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.terms_accepted = false;
-                                cx.notify();
-                            })),
                     ),
             )
             .into_any_element()
@@ -775,19 +917,25 @@ impl Render for Onboarding {
                                 .child(
                                     h_flex()
                                         .gap_4()
-                                        .child(Vector::square(VectorName::ZedLogo, rems(2.5)))
+                                        .items_center()
+                                        .child(
+                                            gpui::img("images/wolide_mark.png")
+                                                .w(px(48.0))
+                                                .h(px(48.0))
+                                                .rounded(px(12.0)),
+                                        )
                                         .child(
                                             v_flex()
                                                 .child(
                                                     Headline::new("Wolide is Ready")
-                                                        .size(HeadlineSize::Small),
+                                                        .size(HeadlineSize::Medium),
                                                 )
                                                 .child(
                                                     Label::new(
-                                                        "Signed in with WolID · Lango models unlocked",
+                                                        "Connected with WolID · Autonomous AI Engineering Active",
                                                     )
                                                     .color(Color::Success)
-                                                    .size(LabelSize::Small),
+                                                    .size(LabelSize::Default),
                                                 ),
                                         ),
                                 )

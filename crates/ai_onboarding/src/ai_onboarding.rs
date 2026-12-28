@@ -163,7 +163,7 @@ impl ZedAiOnboarding {
             .gap_1()
             .child(Headline::new("Welcome to Wolinet AI"))
             .child(
-                Label::new("Sign in with WolID (id.wolinet.com) to access Wolinet Pro Tier, autonomous coding agents, skills, and WDS via Lango.")
+                Label::new("Sign in with WolID to unlock Wolinet AI models, autonomous engineering agents, and intelligent workflows.")
                     .color(Color::Muted)
                     .mb_2(),
             )

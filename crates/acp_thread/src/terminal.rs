@@ -943,7 +943,13 @@ pub async fn create_terminal_entity(
     project: &Entity<Project>,
     cx: &mut AsyncApp,
 ) -> Result<Entity<terminal::Terminal>> {
-    let mut env = if let Some(dir) = &cwd {
+    let env_dir = cwd.clone().or_else(|| {
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_dir().ok())
+    });
+    let mut env = if let Some(dir) = &env_dir {
         project
             .update(cx, |project, cx| {
                 project.environment().update(cx, |env, cx| {

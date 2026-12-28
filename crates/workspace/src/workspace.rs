@@ -10431,29 +10431,34 @@ impl Workspace {
         let wolide_badge_active = right_visible == Some("AgentPanel");
         let wolide_ai_button = div()
             .id("activity-bar-wolide-agent")
-            .w(px(34.))
-            .h(px(34.))
-            .rounded_md()
+            .w(px(36.))
+            .h(px(36.))
+            .rounded_lg()
             .flex()
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .when(wolide_badge_active, |this| this.bg(colors.element_selected))
-            .hover(|style| style.bg(colors.element_hover))
+            .border_1()
+            .border_color(if wolide_badge_active {
+                gpui::rgba(0x93b3f988)
+            } else {
+                gpui::rgba(0x4975f033)
+            })
+            .bg(if wolide_badge_active {
+                gpui::rgba(0x1163ec33)
+            } else {
+                gpui::rgba(0x0b122022)
+            })
+            .hover(|style| style.bg(gpui::rgba(0x4975f033)))
             .tooltip(ui::Tooltip::text("Wolide AI Agent"))
             .on_click(|_, window, cx| {
                 window.dispatch_action(zed_actions::assistant::ToggleFocus.boxed_clone(), cx);
             })
             .child(
-                div()
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                    .text_color(if wolide_badge_active {
-                        colors.text
-                    } else {
-                        colors.text_muted
-                    })
-                    .child("W"),
+                gpui::img("images/wolide_mark.png")
+                    .w(px(24.))
+                    .h(px(24.))
+                    .rounded(px(6.)),
             );
 
         v_flex()
@@ -10462,8 +10467,9 @@ impl Workspace {
             .h_full()
             .flex_none()
             .bg(colors.title_bar_background)
+            .border_l_2()
             .border_r_1()
-            .border_color(colors.border_variant)
+            .border_color(gpui::rgba(0x1163ec99))
             .justify_between()
             .items_center()
             .pt_1p5()
@@ -10546,8 +10552,8 @@ impl Workspace {
                             .id("activity-bar-remote")
                             .w_full()
                             .h(px(32.))
-                            .bg(gpui::rgb(0x007acc))
-                            .hover(|style| style.bg(gpui::rgb(0x1f8ad2)))
+                            .bg(gpui::rgb(0x1163ec))
+                            .hover(|style| style.bg(gpui::rgb(0x4975f0)))
                             .flex()
                             .items_center()
                             .justify_center()

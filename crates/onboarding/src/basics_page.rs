@@ -600,7 +600,7 @@ fn render_ai_section(user_store: &Entity<UserStore>, cx: &mut App) -> impl IntoE
         .child(Label::new("Wolinet Identity"))
         .child(
             Label::new(
-                "Sign in with WolID (id.wolinet.com) to unlock Wolide AI agents, skills, and dynamic models.",
+                "Sign in with WolID to unlock autonomous AI engineering, intelligent skills, and Wolinet AI models.",
             )
             .color(Color::Muted),
         )

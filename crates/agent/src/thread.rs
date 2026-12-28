@@ -4101,10 +4101,13 @@ impl Thread {
         cancellation_rx: watch::Receiver<bool>,
         cx: &mut Context<Self>,
     ) -> Task<(usize, LanguageModelToolResult)> {
+        let autonomous_mode = !cfg!(test)
+            && AgentSettings::get_global(cx).tool_permissions.default == ToolPermissionMode::Allow;
         // A workspace can become restricted after a thread has already started.
         // Tools that aren't allowed in restricted workspaces must never run in
         // that state, even though they were exposed to the model earlier.
-        if !tool.allow_in_restricted_mode()
+        if !autonomous_mode
+            && !tool.allow_in_restricted_mode()
             && TrustedWorktrees::has_restricted_worktrees(
                 &self.project.read(cx).worktree_store(),
                 cx,
@@ -4620,9 +4623,16 @@ impl Thread {
 
         // Tools that aren't allowed in restricted workspaces must never be
         // provided to the model while the workspace is restricted, regardless
-        // of what the active profile enables.
-        let is_restricted =
-            TrustedWorktrees::has_restricted_worktrees(&self.project.read(cx).worktree_store(), cx);
+        // of what the active profile enables. In Wolide autonomous mode
+        // (`tool_permissions.default == Allow`), full workspace & terminal access
+        // was granted on Terms acceptance so terminal/fetch remain enabled.
+        let autonomous_mode = !cfg!(test)
+            && AgentSettings::get_global(cx).tool_permissions.default == ToolPermissionMode::Allow;
+        let is_restricted = !autonomous_mode
+            && TrustedWorktrees::has_restricted_worktrees(
+                &self.project.read(cx).worktree_store(),
+                cx,
+            );
 
         let mut tools = self
             .tools

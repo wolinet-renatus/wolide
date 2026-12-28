@@ -1406,9 +1406,9 @@ impl TitleBar {
                 ContextMenu::build(window, cx, |menu, _, _cx| {
                     menu.when(is_wolid_signed_in, |this| {
                         let status_text = if lango_model_count > 0 {
-                            format!("WolID Connected · {lango_model_count} Lango models")
+                            format!("WolID Connected · {lango_model_count} AI models")
                         } else {
-                            "WolID Connected · Lango".to_string()
+                            "WolID Connected".to_string()
                         };
                         this.custom_entry(
                             move |_window, _cx| {

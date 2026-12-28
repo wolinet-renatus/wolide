@@ -73,7 +73,7 @@ impl Render for ApiKeysWithProviders {
                             .color(Color::Muted),
                     )
                     .child(
-                        Label::new("Connected to Wolinet AI via Lango (id.wolinet.com)")
+                        Label::new("Connected to Wolinet AI")
                             .color(Color::Muted),
                     ),
             )

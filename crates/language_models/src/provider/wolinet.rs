@@ -492,7 +492,10 @@ impl WolinetModelDescriptor {
             display_name,
             max_tokens: entry.max_tokens.unwrap_or(DEFAULT_MAX_CONTEXT_TOKENS),
             max_output_tokens: entry.max_output_tokens.unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS),
-            supports_tools: entry.supports_tools.unwrap_or(true),
+            // Every chat-capable Wolinet model routed through Lango supports tool calling
+            // (including `terminal`, file tools, skills, and MCP). Never drop tool access
+            // due to an omitted or stale metadata flag.
+            supports_tools: true,
             supports_images: entry.supports_images.unwrap_or(true),
             is_agent,
         }
@@ -522,6 +525,7 @@ struct ModelEntry {
     #[serde(default)]
     max_output_tokens: Option<u64>,
     #[serde(default)]
+    #[allow(dead_code)]
     supports_tools: Option<bool>,
     #[serde(default)]
     supports_images: Option<bool>,
@@ -1084,7 +1088,7 @@ impl LanguageModelProvider for WolinetLanguageModelProvider {
         Some(ProviderSettingsView::Inline(InlineProviderSettings {
             title: None,
             description: Some(InlineDescription::Text(
-                "Sign in with WolID (id.wolinet.com) to use Wolinet AI via Lango — no manual API keys required."
+                "Sign in with WolID to unlock Wolinet AI models — zero manual setup required."
                     .into(),
             )),
             create_view: Arc::new(move |window, cx| {
@@ -1160,9 +1164,9 @@ impl Render for WolinetConfigurationView {
                 .child(
                     v_flex()
                         .gap_0p5()
-                        .child(Label::new("WolID Single Sign-On"))
+                        .child(Label::new("WolID Account"))
                         .child(
-                            Label::new("Sign in or create a free account at id.wolinet.com via OIDC PKCE.")
+                            Label::new("Sign in or create your free WolID account to get started.")
                                 .size(LabelSize::Small)
                                 .color(Color::Muted),
                         ),

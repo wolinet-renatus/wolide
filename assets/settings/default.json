@@ -1365,6 +1365,7 @@
           "search_web": true,
           "skill": true,
           "spawn_agent": true,
+          "terminal": true,
         },
       },
       "minimal": {
