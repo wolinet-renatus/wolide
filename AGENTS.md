@@ -3,7 +3,8 @@
 * **Product:** **Wolide** (`com.wolinet.wolide`), maintained by **Wolinet Technology** (`dev@wolinet.ai`, `https://ai.wolinet.com/`).
 * **Repository:** `https://github.com/wolinet-renatus/wolide` (private). `upstream` points to `zed-industries/zed` only for optional reference.
 * **AI Gateway:** All AI, auth, models, skills, memory, agents, WDS, and MCP traffic routes **exclusively** through **Lango** (`https://lango.wolinet.com`). Do not register third-party model providers or expose vendor keys.
-* **Releases & Assets:** Binary-only releases are published to Cloudflare R2 (`wolide-releases`, `https://releases.wolinet.com/wolide`). Brand assets live in `assets/branding/wolide/` (palette `#1163ec` → `#4975f0` → `#93b3f9`, dark surface `#0b1220`).
+* **Releases & Assets:** Binary-only releases are published to Cloudflare R2 (`wolinetai`, `https://releases.wolinet.com/wolide`). Brand assets live in `assets/branding/wolide/` (palette `#1163ec` → `#4975f0` → `#93b3f9`, dark surface `#0b1220`).
+* **Release Transfer Policy (MANDATORY):** Never download multi-hundred-MB GitHub Actions build artifacts to the local developer machine just to re-upload them to Cloudflare R2. All artifact transfers, Universal DMG packaging, and R2 publishing MUST execute cloud-to-cloud inside GitHub Actions' datacenter (`wolide-release.yml` for builds/universal packaging, or `publish-existing-run.yml` to republish an existing run ID's artifacts to R2 in ~30–60s). Only download the single platform installer needed for local testing directly from Cloudflare's edge CDN (`https://releases.wolinet.com/wolide/...`).
 * **Extensions:** Hosted and monitored via the Wolide Marketplace (do not commit the locally staged `extensions/*` folders).
 
 # Rust coding guidelines
