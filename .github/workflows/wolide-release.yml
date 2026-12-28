@@ -15,10 +15,15 @@ on:
           - stable
           - preview
           - nightly
+      version:
+        description: Release version (e.g. 1.0.0)
+        required: true
+        default: "1.0.0"
+        type: string
       platform:
         description: Target platform to build
         required: true
-        default: windows-x86_64
+        default: all
         type: choice
         options:
           - all
@@ -47,19 +52,23 @@ jobs:
           - os: macos-15-intel
             target: x86_64-apple-darwin
             artifact: macos-x86_64
+            arch: x86_64
           - os: macos-15
             target: aarch64-apple-darwin
             artifact: macos-aarch64
+            arch: aarch64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: windows-x86_64
+            arch: x86_64
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: linux-x86_64
+            arch: x86_64
 
     steps:
-      - name: Skip unselected platform
-        id: check
+      - name: Resolve release metadata
+        id: meta
         shell: bash
         run: |
           WANT="${{ github.event.inputs.platform || 'all' }}"
@@ -68,60 +77,125 @@ jobs:
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            RAW="${{ github.ref_name }}"
+            VER="${RAW#wolide-v}"
+          else
+            VER="${{ github.event.inputs.version || '1.0.0' }}"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
-        if: steps.check.outputs.run == 'true'
+        if: steps.meta.outputs.run == 'true'
         uses: actions/checkout@v4
 
+      - name: Install Linux build dependencies
+        if: steps.meta.outputs.run == 'true' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config cmake clang libclang-dev \
+            libasound2-dev libfontconfig1-dev libssl-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libvulkan-dev libxcb1-dev libsqlite3-dev libzstd-dev
+
       - name: Install Rust target
-        if: steps.check.outputs.run == 'true'
+        if: steps.meta.outputs.run == 'true'
         run: rustup target add ${{ matrix.target }}
 
       - name: Cache Rust build artifacts
-        if: steps.check.outputs.run == 'true'
+        if: steps.meta.outputs.run == 'true'
         uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.artifact }}-release-fast
+          key: ${{ matrix.artifact }}-release-v2
           save-if: "true"
 
       - name: Build Wolide release binary
-        if: steps.check.outputs.run == 'true'
-        run: cargo build --release --package zed --target ${{ matrix.target }}
+        if: steps.meta.outputs.run == 'true'
+        run: cargo build --release --package zed --bin wolide --target ${{ matrix.target }}
 
-      - name: Stage release artifact
-        if: steps.check.outputs.run == 'true'
+      - name: Package macOS DMG
+        if: steps.meta.outputs.run == 'true' && runner.os == 'macOS'
         shell: bash
-        run: |
-          mkdir -p dist/release
-          if [[ "${{ matrix.os }}" == windows-* ]]; then
-            cp "target/${{ matrix.target }}/release/wolide.exe" "dist/release/Wolide-${{ matrix.target }}.exe"
-          else
-            cp "target/${{ matrix.target }}/release/wolide" "dist/release/Wolide-${{ matrix.target }}"
-          fi
+        env:
+          WOLIDE_VERSION: ${{ steps.meta.outputs.version }}
+          WOLIDE_ARCH: ${{ matrix.arch }}
+          WOLIDE_SRC_BIN: target/${{ matrix.target }}/release/wolide
+        run: bash scripts/package-wolide-mac.sh
 
-      - name: Upload build artifact
-        if: steps.check.outputs.run == 'true'
+      - name: Package Windows Setup Installer (.exe)
+        if: steps.meta.outputs.run == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/release | Out-Null
+          $ver = "${{ steps.meta.outputs.version }}"
+          $srcExe = (Resolve-Path "target/${{ matrix.target }}/release/wolide.exe").Path
+          $outDir = (Resolve-Path "dist/release").Path
+          $iss = (Resolve-Path "crates/wolide/resources/windows/wolide-setup.iss").Path
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) { $iscc = $candidate }
+          } else {
+            $iscc = $iscc.Source
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DVersion=$ver" "/DSourceExe=$srcExe" "/DOutputDir=$outDir" $iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist/release
+
+      - name: Package Linux (.tar.gz + .deb)
+        if: steps.meta.outputs.run == 'true' && runner.os == 'Linux'
+        shell: bash
+        env:
+          WOLIDE_VERSION: ${{ steps.meta.outputs.version }}
+          WOLIDE_SRC_BIN: target/${{ matrix.target }}/release/wolide
+        run: bash scripts/package-wolide-linux.sh
+
+      - name: Upload installer artifact
+        if: steps.meta.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: wolide-${{ matrix.artifact }}
-          path: dist/release/*
+          path: |
+            dist/release/*.dmg
+            dist/release/*.exe
+            dist/release/*.msi
+            dist/release/*.deb
+            dist/release/*.tar.gz
 
   publish-r2:
-    name: Publish to Cloudflare R2
+    name: Publish Installers to Cloudflare R2
     needs: build
-    if: ${{ always() && needs.build.result == 'success' }}
+    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'failure') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download built artifacts
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            RAW="${{ github.ref_name }}"
+            echo "version=${RAW#wolide-v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.version || '1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download built installer artifacts
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           path: dist/release
           merge-multiple: true
 
-      - name: Publish binaries & manifest to R2
+      - name: Publish installers & manifest to R2
         env:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -129,10 +203,11 @@ jobs:
           R2_BUCKET: wolinetai
           WOLIDE_RELEASE_BASE: https://releases.wolinet.com/wolide
           WOLIDE_CHANNEL: ${{ github.event.inputs.channel || 'stable' }}
-          WOLIDE_VERSION: ${{ github.event_name == 'push' && github.ref_name || '0.1.0' }}
+          WOLIDE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
+          ls -lh dist/release/ || true
           if [[ -z "${R2_ENDPOINT:-}" || -z "${R2_ACCESS_KEY_ID:-}" || -z "${R2_SECRET_ACCESS_KEY:-}" ]]; then
-            echo "R2 secrets not configured in GitHub Actions yet; skipping R2 upload (artifacts are available in the workflow run)."
-            exit 0
+            echo "R2 secrets not configured in GitHub Actions."
+            exit 1
           fi
           bash scripts/publish-wolide-r2.sh

@@ -175,44 +175,117 @@ function renderAuthState(session) {
   }
 }
 
+function detectPlatform() {
+  const ua = (navigator.userAgent || "").toLowerCase();
+  const platform = (navigator.platform || "").toLowerCase();
+  if (ua.includes("win") || platform.includes("win")) return "windows";
+  if (ua.includes("linux") && !ua.includes("android")) return "linux";
+  if (ua.includes("mac") || platform.includes("mac")) {
+    // WebGL renderer hint for Apple Silicon vs Intel
+    try {
+      const canvas = document.createElement("canvas");
+      const gl = canvas.getContext("webgl");
+      const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
+      const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : "";
+      if (/apple\s*m\d|apple gpu/i.test(renderer)) return "macos-arm64";
+    } catch {
+      // ignore
+    }
+    return "macos-x64";
+  }
+  return "macos-arm64";
+}
+
+function shortSha(sha) {
+  return typeof sha === "string" && sha.length >= 16 ? `SHA-256: ${sha.slice(0, 16)}…` : "";
+}
+
 async function hydrateReleaseManifest() {
   try {
     const response = await fetch(MANIFEST_URL, { cache: "no-store" });
     if (!response.ok) return;
     const manifest = await response.json();
+    const assets = Array.isArray(manifest.assets) ? manifest.assets : [];
 
     const pill = document.getElementById("release-pill");
     if (pill && manifest.version) {
       pill.textContent = `Wolide v${manifest.version} is now available`;
     }
 
-    const macIntelAsset = (manifest.assets || []).find(
-      (asset) => asset.path && asset.path.includes("x86_64") && asset.path.endsWith(".dmg")
+    const macArmAsset = assets.find(
+      (a) => a.path && a.path.includes("aarch64") && a.path.endsWith(".dmg"),
     );
-    if (macIntelAsset) {
-      const sizeText = formatBytes(macIntelAsset.size);
-      const primaryBtn = document.getElementById("primary-download-btn");
-      const dlBtn = document.getElementById("dl-macos-x64");
-      const meta = document.getElementById("meta-macos-x64");
+    const macIntelAsset = assets.find(
+      (a) => a.path && a.path.includes("x86_64") && a.path.endsWith(".dmg"),
+    );
+    const windowsAsset =
+      assets.find((a) => a.path && a.path.includes("Setup") && a.path.endsWith(".exe")) ||
+      assets.find((a) => a.path && a.path.endsWith(".msi")) ||
+      assets.find((a) => a.path && a.path.toLowerCase().includes("windows") && a.path.endsWith(".exe"));
+    const linuxDebAsset = assets.find((a) => a.path && a.path.endsWith(".deb"));
+    const linuxTarAsset = assets.find(
+      (a) => a.path && a.path.includes("linux") && a.path.endsWith(".tar.gz"),
+    );
 
-      if (primaryBtn) primaryBtn.href = macIntelAsset.url;
-      if (dlBtn) dlBtn.href = macIntelAsset.url;
-      if (meta && sizeText) {
-        meta.textContent = `v${manifest.version} · macOS 12 or later · ${sizeText}`;
-      }
+    if (macArmAsset) {
+      const dl = document.getElementById("dl-macos-arm64");
+      const meta = document.getElementById("meta-macos-arm64");
+      const sha = document.getElementById("sha-macos-arm64");
+      if (dl) dl.href = macArmAsset.url;
+      if (meta) meta.textContent = `v${manifest.version} · Apple Silicon (M1–M4) · ${formatBytes(macArmAsset.size)}`;
+      if (sha && macArmAsset.sha256) sha.textContent = shortSha(macArmAsset.sha256);
     }
 
-    const windowsAsset = (manifest.assets || []).find(
-      (asset) => asset.path && asset.path.includes("windows") && asset.path.endsWith(".exe")
-    );
+    if (macIntelAsset) {
+      const dl = document.getElementById("dl-macos-x64");
+      const meta = document.getElementById("meta-macos-x64");
+      const sha = document.getElementById("sha-macos-x64");
+      if (dl) dl.href = macIntelAsset.url;
+      if (meta) meta.textContent = `v${manifest.version} · macOS Intel (x86_64) · ${formatBytes(macIntelAsset.size)}`;
+      if (sha && macIntelAsset.sha256) sha.textContent = shortSha(macIntelAsset.sha256);
+    }
+
     if (windowsAsset) {
-      const sizeText = formatBytes(windowsAsset.size);
-      const winBtn = document.getElementById("dl-windows-x64");
-      const winMeta = document.getElementById("meta-windows-x64");
-      if (winBtn) winBtn.href = windowsAsset.url;
-      if (winMeta && sizeText) {
-        winMeta.textContent = `v${manifest.version} · Windows 10 & 11 (64-bit) · ${sizeText}`;
-      }
+      const dl = document.getElementById("dl-windows-x64");
+      const meta = document.getElementById("meta-windows-x64");
+      const sha = document.getElementById("sha-windows-x64");
+      if (dl) dl.href = windowsAsset.url;
+      if (meta) meta.textContent = `v${manifest.version} · Windows 10 & 11 (64-bit) · ${formatBytes(windowsAsset.size)}`;
+      if (sha && windowsAsset.sha256) sha.textContent = shortSha(windowsAsset.sha256);
+    }
+
+    if (linuxDebAsset) {
+      const dl = document.getElementById("dl-linux-deb");
+      const meta = document.getElementById("meta-linux-x64");
+      const sha = document.getElementById("sha-linux-x64");
+      if (dl) dl.href = linuxDebAsset.url;
+      if (meta) meta.textContent = `v${manifest.version} · Linux x64 (.deb ${formatBytes(linuxDebAsset.size)})`;
+      if (sha && linuxDebAsset.sha256) sha.textContent = shortSha(linuxDebAsset.sha256);
+    }
+    if (linuxTarAsset) {
+      const dl = document.getElementById("dl-linux-tar");
+      if (dl) dl.href = linuxTarAsset.url;
+    }
+
+    // Auto-select best primary hero download button for the visitor's OS
+    const detected = detectPlatform();
+    const primaryBtn = document.getElementById("primary-download-btn");
+    const primaryLabel = document.getElementById("primary-download-label");
+    const heroChoice =
+      detected === "windows" && windowsAsset
+        ? { asset: windowsAsset, label: "Download for Windows (x64)" }
+        : detected === "linux" && (linuxDebAsset || linuxTarAsset)
+          ? { asset: linuxDebAsset || linuxTarAsset, label: "Download for Linux (x64)" }
+          : detected === "macos-arm64" && macArmAsset
+            ? { asset: macArmAsset, label: "Download for macOS (Apple Silicon)" }
+            : macIntelAsset
+              ? { asset: macIntelAsset, label: "Download for macOS (Intel)" }
+              : macArmAsset
+                ? { asset: macArmAsset, label: "Download for macOS" }
+                : null;
+    if (heroChoice && primaryBtn && primaryLabel) {
+      primaryBtn.href = heroChoice.asset.url;
+      primaryLabel.textContent = heroChoice.label;
     }
   } catch {
     // Keep static download links intact if manifest cannot be fetched.

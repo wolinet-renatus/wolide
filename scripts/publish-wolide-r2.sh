@@ -155,5 +155,7 @@ manifest = {
 }
 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 upload(manifest_path, f"wolide/{channel}/latest.json", content_type="application/json", cache_control="no-cache")
+if channel == "stable":
+    upload(manifest_path, "wolide/latest.json", content_type="application/json", cache_control="no-cache")
 print(f"Published Wolide {version} ({channel}) to s3://{bucket}/wolide/{channel}/")
 PY
