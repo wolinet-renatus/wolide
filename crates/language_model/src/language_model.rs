@@ -12,7 +12,91 @@ use futures::FutureExt;
 use futures::{StreamExt, future::BoxFuture, stream::BoxStream};
 use gpui::{AnyView, App, AsyncApp, BackgroundExecutor, Task, Window};
 use icons::IconName;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, RwLock};
+
+/// A dynamic specialist agent discovered from the Wolinet AI platform
+/// (`GET https://lango.wolinet.com/v1/wolinet-agents`). Kept completely separate
+/// from the LLM model catalog so users can select an agent independently of the
+/// underlying chat/coding model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WolinetAgentDescriptor {
+    pub agent_id: String,
+    pub name: String,
+    pub model_id: Option<String>,
+    pub description: Option<String>,
+    pub system_prompt: Option<String>,
+    pub category: Option<String>,
+}
+
+#[derive(Default)]
+struct WolinetAgentsState {
+    agents: Vec<WolinetAgentDescriptor>,
+    active_agent_id: Option<String>,
+}
+
+static WOLINET_AGENTS_STATE: LazyLock<RwLock<WolinetAgentsState>> =
+    LazyLock::new(|| RwLock::new(WolinetAgentsState::default()));
+
+/// Returns the live specialist agents fetched from `lango.wolinet.com/v1/wolinet-agents`.
+pub fn live_wolinet_agents() -> Vec<WolinetAgentDescriptor> {
+    WOLINET_AGENTS_STATE
+        .read()
+        .map(|s| s.agents.clone())
+        .unwrap_or_default()
+}
+
+/// Replaces the live specialist agents list after refreshing from Lango.
+pub fn set_live_wolinet_agents(agents: Vec<WolinetAgentDescriptor>) {
+    if let Ok(mut state) = WOLINET_AGENTS_STATE.write() {
+        state.agents = agents;
+        if let Some(active_id) = state.active_agent_id.as_deref()
+            && !state.agents.iter().any(|a| a.agent_id == active_id)
+        {
+            state.active_agent_id = None;
+        }
+    }
+}
+
+/// Clears cached live agents and active selection (e.g., on sign-out).
+pub fn clear_live_wolinet_agents() {
+    if let Ok(mut state) = WOLINET_AGENTS_STATE.write() {
+        state.agents.clear();
+        state.active_agent_id = None;
+    }
+}
+
+/// Returns the currently selected specialist agent, if any.
+pub fn active_wolinet_agent() -> Option<WolinetAgentDescriptor> {
+    let state = WOLINET_AGENTS_STATE.read().ok()?;
+    let active_id = state.active_agent_id.as_deref()?;
+    state
+        .agents
+        .iter()
+        .find(|a| a.agent_id == active_id)
+        .cloned()
+}
+
+/// Sets or clears the currently active specialist agent.
+pub fn set_active_wolinet_agent(agent_id: Option<String>) {
+    if let Ok(mut state) = WOLINET_AGENTS_STATE.write() {
+        state.active_agent_id = agent_id;
+    }
+}
+
+/// Toggles a specialist agent on/off and returns the newly active agent (if any).
+pub fn toggle_active_wolinet_agent(agent_id: &str) -> Option<WolinetAgentDescriptor> {
+    let mut state = WOLINET_AGENTS_STATE.write().ok()?;
+    if state.active_agent_id.as_deref() == Some(agent_id) {
+        state.active_agent_id = None;
+        return None;
+    }
+    state.active_agent_id = Some(agent_id.to_string());
+    state
+        .agents
+        .iter()
+        .find(|a| a.agent_id == agent_id)
+        .cloned()
+}
 
 pub type CreateProviderSettingsView = Arc<dyn Fn(&mut Window, &mut App) -> AnyView + 'static>;
 

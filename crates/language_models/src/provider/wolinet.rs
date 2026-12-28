@@ -56,7 +56,7 @@ pub const LANGO_FILES_URL: &str = "https://lango.wolinet.com/v1/files";
 pub const LANGO_DAILY_ACTIVITY_URL: &str = "https://lango.wolinet.com/user/daily/activity";
 
 const DEFAULT_MAX_CONTEXT_TOKENS: u64 = 1_000_000;
-const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 32_768;
+const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 131_072;
 
 const PROVIDER_ID: LanguageModelProviderId = LanguageModelProviderId::new("wolinet");
 const PROVIDER_NAME: LanguageModelProviderName = LanguageModelProviderName::new("Wolinet AI");
@@ -428,7 +428,28 @@ fn format_model_display_name(
     }
 }
 
+fn is_agent_entry(entry: &ModelEntry) -> bool {
+    if entry.is_agent == Some(true) {
+        return true;
+    }
+    if let Some(mode) = entry.mode.as_deref() {
+        if mode.trim().eq_ignore_ascii_case("agent") {
+            return true;
+        }
+    }
+    let lower_id = entry.id.trim().to_ascii_lowercase();
+    lower_id.starts_with("agent_wl_")
+        || lower_id.starts_with("agent-")
+        || lower_id.starts_with("agent_")
+}
+
 fn is_chat_capable_model(entry: &ModelEntry) -> bool {
+    // Keep specialist agents out of the LLM model dropdown — agents are fetched
+    // dynamically from `/v1/wolinet-agents` and rendered in the dedicated Agents grid.
+    if is_agent_entry(entry) {
+        return false;
+    }
+
     if let Some(mode) = entry.mode.as_deref() {
         let m = mode.trim().to_ascii_lowercase();
         if matches!(
@@ -552,11 +573,86 @@ fn normalize_lango_models(entries: Vec<ModelEntry>) -> Vec<WolinetModelDescripto
         models.push(descriptor);
     }
 
-    // Keep Lango's dynamic backend ordering intact, grouping standard chat models
-    // ahead of autonomous agent entries without hardcoding any model names.
-    models.sort_by_key(|m| if m.is_agent { 1u8 } else { 0u8 });
-
+    // Preserve Lango's dynamic backend ordering for real chat/coding LLM models only.
     models
+}
+
+#[derive(Deserialize)]
+struct RawWolinetAgent {
+    #[serde(default, alias = "id")]
+    agent_id: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default, alias = "model")]
+    model_id: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    system_prompt: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
+}
+
+fn parse_wolinet_agents_payload(value: serde_json::Value) -> Vec<language_model::WolinetAgentDescriptor> {
+    let raw_list = value
+        .get("agents")
+        .and_then(|v| v.as_array())
+        .or_else(|| value.get("templates").and_then(|v| v.as_array()))
+        .or_else(|| value.get("data").and_then(|v| v.as_array()))
+        .or_else(|| value.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for item in raw_list {
+        let Ok(raw) = serde_json::from_value::<RawWolinetAgent>(item) else {
+            continue;
+        };
+        let Some(agent_id) = raw.agent_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if !seen.insert(agent_id.to_ascii_lowercase()) {
+            continue;
+        }
+        let name = raw
+            .name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| humanize_model_identifier(&agent_id, true));
+        out.push(language_model::WolinetAgentDescriptor {
+            agent_id,
+            name,
+            model_id: raw.model_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            description: raw.description.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            system_prompt: raw.system_prompt.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            category: raw.category.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        });
+    }
+    out
+}
+
+async fn fetch_live_wolinet_agents(
+    http_client: &dyn HttpClient,
+    api_key: &str,
+) -> Result<Vec<language_model::WolinetAgentDescriptor>> {
+    let primary = lango_list_agents(http_client, api_key).await;
+    let mut agents = match primary {
+        Ok(val) => parse_wolinet_agents_payload(val),
+        Err(err) => {
+            log::debug!("GET /v1/wolinet-agents failed: {err:#}");
+            Vec::new()
+        }
+    };
+
+    if agents.is_empty() {
+        let templates_url = format!("{LANGO_AGENTS_URL}/templates");
+        if let Ok(val) = lango_http_json(http_client, Method::GET, &templates_url, api_key, None).await {
+            agents = parse_wolinet_agents_payload(val);
+        }
+    }
+
+    Ok(agents)
 }
 
 async fn fetch_assigned_models(
@@ -685,6 +781,7 @@ impl State {
         self.wolid_login_in_progress = false;
         self.wolid_login_task = None;
         self.available_models.clear();
+        language_model::clear_live_wolinet_agents();
         self.set_api_key(None, cx).detach_and_log_err(cx);
         cx.notify();
     }
@@ -839,6 +936,7 @@ impl State {
             }
             self.fetch_models_task = None;
             self.available_models.clear();
+            language_model::clear_live_wolinet_agents();
             cx.notify();
             return;
         };
@@ -847,7 +945,17 @@ impl State {
         }
         let http_client = self.http_client.clone();
         self.fetch_models_task = Some(cx.spawn(async move |this, cx| {
-            let result = fetch_assigned_models(http_client.as_ref(), &api_key).await;
+            let (result, agents_result) = futures::join!(
+                fetch_assigned_models(http_client.as_ref(), &api_key),
+                fetch_live_wolinet_agents(http_client.as_ref(), &api_key),
+            );
+            if let Ok(agents) = agents_result {
+                log::info!(
+                    "Loaded {} live Wolinet specialist agents from Lango",
+                    agents.len()
+                );
+                language_model::set_live_wolinet_agents(agents);
+            }
             let mut loaded_models = false;
             this.update(cx, |this, cx| match result {
                 Ok(models) => {
@@ -962,7 +1070,9 @@ impl WolinetLanguageModelProvider {
             prompt_compaction_strategy: PromptCompactionStrategy::RebuildPrompt,
             supports_streaming_tools: true,
             supports_split_token_display: true,
-            max_output_tokens: Some(descriptor.max_output_tokens),
+            // Do not artificially cap output tokens — let Lango and long-horizon models
+            // stream their full native output length seamlessly.
+            max_output_tokens: None,
             ..LanguageModel::new(
                 LanguageModelId::from(descriptor.id.clone()),
                 LanguageModelName::from(descriptor.display_name.clone()),
@@ -1219,11 +1329,10 @@ impl LanguageModelClient for WolinetLanguageModelProvider {
         let request_limiter = self.request_limiters.for_model(&model.id);
         request.speed = None;
 
-        let lango_request =
-            match into_lango_request(request, &descriptor.id, Some(descriptor.max_output_tokens)) {
-                Ok(request) => request,
-                Err(error) => return async move { Err(error.into()) }.boxed(),
-            };
+        let lango_request = match into_lango_request(request, &descriptor.id, None) {
+            Ok(request) => request,
+            Err(error) => return async move { Err(error.into()) }.boxed(),
+        };
 
         let completions = self.stream_chat_completion(&request_limiter, lango_request, cx);
         let executor = cx.background_executor().clone();
@@ -1476,15 +1585,7 @@ mod tests {
 
         let models = normalize_lango_models(raw.data);
         let names: Vec<&str> = models.iter().map(|m| m.display_name.as_str()).collect();
-        assert_eq!(
-            names,
-            vec![
-                "Wolinet Max",
-                "Wolinet Coder",
-                "Wolinet Coder Agent",
-                "Wolinet Finance Research Agent",
-            ]
-        );
-        assert!(models.iter().all(|m| !m.display_name.contains('_')));
+        assert_eq!(names, vec!["Wolinet Max", "Wolinet Coder"]);
+        assert!(models.iter().all(|m| !m.display_name.contains('_') && !m.is_agent));
     }
 }

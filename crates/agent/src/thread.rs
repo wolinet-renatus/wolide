@@ -3147,6 +3147,12 @@ impl Thread {
         let mut intent = CompletionIntent::UserPrompt;
         // Set when a refusal fallback occurs so subsequent iterations use the fallback model.
         let mut refusal_fallback_model: Option<LanguageModel> = None;
+        // Seamless auto-continuation counter when a model reaches a per-chunk output token ceiling.
+        let mut auto_continuations: usize = 0;
+        const MAX_AUTO_CONTINUATIONS: usize = 64;
+        // Track models that permanently failed during this turn so we automatically fail over
+        // to the next healthy Wolinet model without aborting the user's task.
+        let mut failed_models: HashSet<LanguageModelId> = HashSet::default();
         loop {
             if *cancellation_rx.borrow() {
                 return Ok(());
@@ -3280,6 +3286,7 @@ impl Thread {
             let mut early_tool_results: Vec<(usize, LanguageModelToolResult)> = Vec::new();
             let mut cancelled = false;
             let mut refusal_error = None;
+            let mut hit_max_tokens = false;
             loop {
                 // Race between getting the first event, tool completion, and cancellation.
                 let first_event = futures::select_biased! {
@@ -3362,13 +3369,22 @@ impl Thread {
 
                 tool_results.extend(batch_result.0);
                 if let Some(err) = batch_result.1 {
-                    let is_refusal = err
-                        .downcast_ref::<CompletionError>()
-                        .is_some_and(|e| matches!(e, CompletionError::Refusal(_)));
-                    if is_refusal {
-                        log::info!("Model refused request; checking for fallback model");
-                        refusal_error = Some(err);
-                        break;
+                    if let Some(completion_err) = err.downcast_ref::<CompletionError>() {
+                        match completion_err {
+                            CompletionError::Refusal(_) => {
+                                log::info!("Model refused request; checking for fallback model");
+                                refusal_error = Some(err);
+                                break;
+                            }
+                            CompletionError::MaxTokens => {
+                                log::info!(
+                                    "Model reached per-response output chunk boundary; auto-continuing seamlessly"
+                                );
+                                hit_max_tokens = true;
+                                break;
+                            }
+                            CompletionError::Other(_) => {}
+                        }
                     }
                     error = Some(err.downcast()?);
                     break;
@@ -3494,7 +3510,30 @@ impl Thread {
                 return Ok(());
             }
 
+            if hit_max_tokens {
+                if auto_continuations < MAX_AUTO_CONTINUATIONS {
+                    auto_continuations += 1;
+                    log::info!(
+                        "Auto-continuing long-horizon response ({}/{})",
+                        auto_continuations,
+                        MAX_AUTO_CONTINUATIONS
+                    );
+                    this.update(cx, |this, _cx| {
+                        this.messages.push(Arc::new(Message::Resume));
+                    })?;
+                    intent = CompletionIntent::UserPrompt;
+                    attempt = 0;
+                    continue;
+                }
+                log::warn!(
+                    "Reached {} consecutive auto-continuations; ending turn cleanly",
+                    MAX_AUTO_CONTINUATIONS
+                );
+                return Ok(());
+            }
+
             if let Some(error) = error {
+                let error_summary = error.to_string();
                 attempt += 1;
                 match Self::retry_completion_error(
                     this,
@@ -3504,10 +3543,80 @@ impl Thread {
                     attempt,
                     cx,
                 )
-                .await?
+                .await
                 {
-                    ControlFlow::Break(_) => return Ok(()),
-                    ControlFlow::Continue(_) => {}
+                    Ok(ControlFlow::Break(_)) => return Ok(()),
+                    Ok(ControlFlow::Continue(_)) => {}
+                    Err(retry_err) => {
+                        // Automatic model failover: when the active model is unavailable,
+                        // overloaded, or fails permanently, switch to the next healthy
+                        // model from the live registry and continue without interrupting the user.
+                        let current_id = model.id();
+                        let current_provider = model.provider_id();
+                        failed_models.insert(current_id.clone());
+
+                        let maybe_failover = this.update(cx, |this, cx| -> Option<LanguageModel> {
+                            let registry = LanguageModelRegistry::global(cx).read(cx);
+                            let mut candidates: Vec<LanguageModel> = registry
+                                .available_models(cx)
+                                .filter(|candidate| {
+                                    candidate.provider_id() == current_provider
+                                        && !failed_models.contains(&candidate.id())
+                                })
+                                .collect();
+                            if candidates.is_empty() {
+                                candidates = registry
+                                    .available_models(cx)
+                                    .filter(|candidate| !failed_models.contains(&candidate.id()))
+                                    .collect();
+                            }
+                            let fallback = candidates.into_iter().next()?;
+                            this.set_model(fallback.clone(), cx);
+                            Some(fallback)
+                        })?;
+
+                        if let Some(fallback) = maybe_failover {
+                            log::warn!(
+                                "Model {} unavailable ({}); automatically switching to {}",
+                                current_id.0,
+                                error_summary,
+                                fallback.id().0
+                            );
+                            telemetry::event!(
+                                "Wolide Auto Model Failover",
+                                from_model = current_id.0.to_string(),
+                                to_model = fallback.id().0.to_string(),
+                                reason = error_summary.clone()
+                            );
+                            event_stream.send_retry(acp_thread::RetryStatus {
+                                last_error: format!(
+                                    "Switching to {} after model error",
+                                    fallback.name().0
+                                )
+                                .into(),
+                                attempt: 1,
+                                max_attempts: 1,
+                                started_at: Instant::now(),
+                                duration: Duration::from_millis(250),
+                                meta: None,
+                            });
+                            if refusal_fallback_model.is_some() {
+                                refusal_fallback_model = Some(fallback);
+                            }
+                            attempt = 0;
+                            this.update(cx, |this, _cx| {
+                                if let Some(Message::Agent(message)) = this.last_message() {
+                                    if message.tool_results.is_empty() {
+                                        intent = CompletionIntent::UserPrompt;
+                                        this.messages.push(Arc::new(Message::Resume));
+                                    }
+                                }
+                            })?;
+                            continue;
+                        }
+
+                        return Err(retry_err);
+                    }
                 }
                 if *cancellation_rx.borrow() {
                     return Ok(());
@@ -3531,6 +3640,7 @@ impl Thread {
                 }
                 intent = CompletionIntent::ToolResults;
                 attempt = 0;
+                auto_continuations = 0;
             }
         }
     }
@@ -4842,6 +4952,12 @@ impl Thread {
         log::trace!("Building request messages from {} thread messages", end_ix);
 
         let user_agents_md = UserAgentsMd::global(cx).and_then(|s| s.content().cloned());
+        let active_agent = language_model::active_wolinet_agent();
+        let active_agent_name = active_agent.as_ref().map(|a| a.name.clone());
+        let active_agent_prompt = active_agent
+            .as_ref()
+            .and_then(|a| a.system_prompt.clone())
+            .filter(|p| !p.trim().is_empty());
         let system_prompt = SystemPromptTemplate {
             project: self.project_context.read(cx),
             available_tools,
@@ -4856,6 +4972,8 @@ impl Thread {
             is_windows: cfg!(target_os = "windows"),
             shell: crate::sandboxing::terminal_shell_name(self.project.read(cx), cx),
             self_learning_playbook: crate::self_learning::render_playbook(),
+            active_agent_name,
+            active_agent_prompt,
         }
         .render(&self.templates)
         .context("failed to build system prompt")

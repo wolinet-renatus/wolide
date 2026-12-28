@@ -65,6 +65,10 @@ pub struct SystemPromptTemplate<'a> {
     pub shell: String,
     /// Compact learned user preferences and verified mistake-avoidance playbook.
     pub self_learning_playbook: Option<String>,
+    /// Currently selected live Wolinet specialist agent name (if any).
+    pub active_agent_name: Option<String>,
+    /// System prompt instructions from the selected live Wolinet specialist agent.
+    pub active_agent_prompt: Option<String>,
 }
 
 impl Template for SystemPromptTemplate<'_> {
@@ -114,6 +118,8 @@ mod tests {
             is_windows: false,
             shell: "bash".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -162,6 +168,8 @@ mod tests {
             is_windows: false,
             shell: "bash".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -193,6 +201,8 @@ mod tests {
             is_windows: false,
             shell: "bash".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -228,6 +238,8 @@ mod tests {
             is_windows: false,
             shell: "bash".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -275,6 +287,8 @@ mod tests {
             is_windows: false,
             shell: "bash".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -311,6 +325,8 @@ mod tests {
             is_windows: true,
             shell: "powershell".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -342,6 +358,8 @@ mod tests {
             is_windows: false,
             shell: "bash".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -366,6 +384,8 @@ mod tests {
             is_windows: false,
             shell: "bash".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -388,6 +408,8 @@ mod tests {
             is_windows: false,
             shell: "bash".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();
@@ -408,6 +430,8 @@ mod tests {
             is_windows: false,
             shell: "bash".to_string(),
             self_learning_playbook: None,
+            active_agent_name: None,
+            active_agent_prompt: None,
         };
         let templates = Templates::new();
         let rendered = template.render(&templates).unwrap();

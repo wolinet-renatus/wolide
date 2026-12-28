@@ -33,6 +33,7 @@ use crate::ui::{
 use crate::unicode_confusables;
 
 use db::kvp::KeyValueStore;
+use gpui::FontWeight;
 use gpui::List;
 use gpui::Stateful;
 use gpui::TaskExt;
@@ -1059,6 +1060,9 @@ impl ThreadView {
 
         subscriptions.push(cx.observe(&thread, |_, _, cx| cx.notify()));
         subscriptions.push(cx.observe(&conversation, |_, _, cx| cx.notify()));
+        if let Some(registry) = LanguageModelRegistry::try_global(cx) {
+            subscriptions.push(cx.observe(&registry, |_, _, cx| cx.notify()));
+        }
         subscriptions.push(cx.subscribe(&thread, |this, _, event, cx| {
             if matches!(
                 event,
@@ -5842,136 +5846,429 @@ impl ThreadView {
 
         let surface_bg = cx.theme().colors().elevated_surface_background;
         let border_color = cx.theme().colors().border_variant;
+        let live_agents_grid = (!has_messages)
+            .then(|| self.render_wolinet_agents_grid(cx))
+            .flatten();
+        let active_agent_pill = has_messages
+            .then(|| self.render_active_wolinet_agent_pill(cx))
+            .flatten();
 
-        h_flex()
-            .px_3()
-            .pb_3()
-            .pt_2()
-            .bg(editor_bg_color)
-            .justify_center()
-            .on_action(cx.listener(Self::handle_message_editor_move_up))
-            .map(|this| {
-                if has_messages {
-                    this.on_action(cx.listener(Self::expand_message_editor))
-                        .when(editor_expanded, |this| this.h(vh(0.8, window)))
-                } else {
-                    this.flex_1().size_full().items_end()
-                }
-            })
+        let composer_card = v_flex()
+            .when_some(max_content_width, |this, max_w| this.max_w(max_w))
+            .w_full()
+            .min_w_0()
+            .when(editor_expanded, |this| this.h_full())
+            .min_h(px(112.))
+            .px_3p5()
+            .py_2p5()
+            .rounded_xl()
+            .bg(surface_bg)
+            .border_1()
+            .border_color(border_color)
+            .flex_shrink_1()
+            .flex_grow_0()
+            .justify_between()
+            .gap_2()
             .child(
                 v_flex()
-                    .when_some(max_content_width, |this, max_w| this.flex_basis(max_w))
-                    .when(max_content_width.is_none(), |this| this.w_full())
+                    .relative()
+                    .w_full()
+                    .min_h(px(64.))
+                    .when(editor_expanded, |this| this.flex_1())
+                    .pt_1()
+                    .pr_2p5()
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.message_editor.focus_handle(cx).focus(window, cx);
+                        }),
+                    )
+                    .capture_action(cx.listener(Self::handle_message_editor_toggle_soft_wrap))
+                    .capture_action(cx.listener(Self::handle_message_editor_chat_with_follow))
+                    .child(self.message_editor.clone())
+                    .when(has_messages, |this| {
+                        this.child(
+                            h_flex()
+                                .absolute()
+                                .top_0()
+                                .right_0()
+                                .opacity(0.5)
+                                .hover(|s| s.opacity(1.0))
+                                .child(
+                                    IconButton::new("toggle-height", expand_icon)
+                                        .icon_size(IconSize::Small)
+                                        .icon_color(Color::Muted)
+                                        .tooltip({
+                                            move |_window, cx| {
+                                                Tooltip::for_action_in(
+                                                    expand_tooltip,
+                                                    &ExpandMessageEditor,
+                                                    &focus_handle,
+                                                    cx,
+                                                )
+                                            }
+                                        })
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.expand_message_editor(
+                                                &ExpandMessageEditor,
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                ),
+                        )
+                    }),
+            )
+            .child(
+                h_flex()
+                    .w_full()
                     .min_w_0()
-                    .when(editor_expanded, |this| this.h_full())
-                    .min_h(px(108.))
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .bg(surface_bg)
-                    .border_1()
-                    .border_color(border_color)
-                    .flex_shrink_1()
-                    .flex_grow_0()
+                    .flex_none()
+                    .flex_wrap()
                     .justify_between()
-                    .gap_2()
+                    .gap_1()
                     .child(
-                        v_flex()
-                            .relative()
-                            .w_full()
-                            .min_h(px(64.))
-                            .when(editor_expanded, |this| this.flex_1())
-                            .pt_1()
-                            .pr_2p5()
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(|this, _, window, cx| {
-                                    this.message_editor.focus_handle(cx).focus(window, cx);
-                                }),
-                            )
-                            .capture_action(
-                                cx.listener(Self::handle_message_editor_toggle_soft_wrap),
-                            )
-                            .capture_action(
-                                cx.listener(Self::handle_message_editor_chat_with_follow),
-                            )
-                            .child(self.message_editor.clone())
-                            .when(has_messages, |this| {
-                                this.child(
-                                    h_flex()
-                                        .absolute()
-                                        .top_0()
-                                        .right_0()
-                                        .opacity(0.5)
-                                        .hover(|s| s.opacity(1.0))
-                                        .child(
-                                            IconButton::new("toggle-height", expand_icon)
-                                                .icon_size(IconSize::Small)
-                                                .icon_color(Color::Muted)
-                                                .tooltip({
-                                                    move |_window, cx| {
-                                                        Tooltip::for_action_in(
-                                                            expand_tooltip,
-                                                            &ExpandMessageEditor,
-                                                            &focus_handle,
-                                                            cx,
-                                                        )
-                                                    }
-                                                })
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.expand_message_editor(
-                                                        &ExpandMessageEditor,
-                                                        window,
-                                                        cx,
-                                                    );
-                                                })),
-                                        ),
-                                )
+                        h_flex()
+                            .min_w_0()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1()
+                            .child(self.render_add_context_button(cx))
+                            .child(self.render_follow_toggle(cx))
+                            .children(active_agent_pill)
+                            .map(|this| match &self.config_options_view {
+                                Some(config_view) => {
+                                    this.children(config_view.read(cx).response_controls(cx))
+                                }
+                                None => this
+                                    .children(self.render_fast_mode_control(cx))
+                                    .children(self.render_thinking_control(cx)),
                             }),
                     )
                     .child(
                         h_flex()
-                            .w_full()
                             .min_w_0()
-                            .flex_none()
                             .flex_wrap()
-                            .justify_between()
+                            .items_center()
+                            .gap_1()
+                            .children(self.render_activity_status_label(cx))
+                            .children(discard_draft_button)
+                            .children(self.render_token_usage(cx))
+                            .children(self.render_thread_only_indicator(cx))
+                            .children(self.profile_selector.clone())
+                            .map(|this| match self.config_options_view.clone() {
+                                Some(config_view) => this.child(config_view),
+                                None => this
+                                    .children(self.mode_selector.clone())
+                                    .children(self.model_selector.clone()),
+                            })
+                            .child(self.render_send_button(cx)),
+                    ),
+            );
+
+        if has_messages {
+            h_flex()
+                .px_3()
+                .pb_3()
+                .pt_2()
+                .bg(editor_bg_color)
+                .justify_center()
+                .on_action(cx.listener(Self::handle_message_editor_move_up))
+                .on_action(cx.listener(Self::expand_message_editor))
+                .when(editor_expanded, |this| this.h(vh(0.8, window)))
+                .child(composer_card)
+                .into_any()
+        } else {
+            v_flex()
+                .id("wolide-empty-chat-shell")
+                .flex_1()
+                .size_full()
+                .overflow_y_scroll()
+                .px_4()
+                .py_6()
+                .bg(editor_bg_color)
+                .justify_center()
+                .items_center()
+                .on_action(cx.listener(Self::handle_message_editor_move_up))
+                .child(
+                    v_flex()
+                        .w_full()
+                        .max_w(px(760.))
+                        .gap_3p5()
+                        .items_center()
+                        .child(composer_card)
+                        .child(
+                            h_flex()
+                                .justify_center()
+                                .flex_wrap()
+                                .gap_1()
+                                .child(
+                                    Label::new("Powered by")
+                                        .size(LabelSize::XSmall)
+                                        .color(Color::Muted),
+                                )
+                                .child(
+                                    Label::new("Wolinet AI")
+                                        .size(LabelSize::XSmall)
+                                        .weight(FontWeight::SEMIBOLD)
+                                        .color(Color::Default),
+                                )
+                                .child(
+                                    Label::new(
+                                        "· Sovereign model execution & real-time workspace tools",
+                                    )
+                                    .size(LabelSize::XSmall)
+                                    .color(Color::Muted),
+                                ),
+                        )
+                        .children(live_agents_grid),
+                )
+                .into_any()
+        }
+    }
+
+    fn wolinet_agent_visual(
+        agent: &language_model::WolinetAgentDescriptor,
+    ) -> (IconName, u32, u32, u32) {
+        let key = format!(
+            "{} {} {}",
+            agent.category.as_deref().unwrap_or_default().to_lowercase(),
+            agent.agent_id.to_lowercase(),
+            agent.name.to_lowercase()
+        );
+        if key.contains("code") || key.contains("dev") || key.contains("engineer") {
+            (IconName::Code, 0x38bdf8ff, 0x38bdf822, 0x38bdf84d)
+        } else if key.contains("fin") || key.contains("market") || key.contains("research") {
+            (IconName::Book, 0x34d399ff, 0x34d39922, 0x34d3994d)
+        } else if key.contains("ppt")
+            || key.contains("slide")
+            || key.contains("presentation")
+            || key.contains("deck")
+        {
+            (IconName::Screen, 0xa78bfaff, 0xa78bfa22, 0xa78bfa4d)
+        } else if key.contains("plugin")
+            || key.contains("builder")
+            || key.contains("scaffold")
+            || key.contains("extension")
+        {
+            (IconName::Blocks, 0xfbbf24ff, 0xfbbf2422, 0xfbbf244d)
+        } else if key.contains("analyst")
+            || key.contains("session")
+            || key.contains("memory")
+            || key.contains("search")
+        {
+            (
+                IconName::MagnifyingGlass,
+                0x22d3eeff,
+                0x22d3ee22,
+                0x22d3ee4d,
+            )
+        } else {
+            (IconName::Sparkle, 0x4975f0ff, 0x4975f026, 0x4975f055)
+        }
+    }
+
+    fn render_active_wolinet_agent_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let active = language_model::active_wolinet_agent()?;
+        let (icon, accent_hex, bg_hex, border_hex) = Self::wolinet_agent_visual(&active);
+        let name = active.name.clone();
+        Some(
+            h_flex()
+                .id("wolinet-active-agent-pill")
+                .px_2()
+                .py_0p5()
+                .gap_1()
+                .rounded_full()
+                .bg(gpui::rgba(bg_hex))
+                .border_1()
+                .border_color(gpui::rgba(border_hex))
+                .items_center()
+                .child(
+                    Icon::new(icon)
+                        .size(IconSize::XSmall)
+                        .color(Color::Custom(gpui::rgba(accent_hex).into())),
+                )
+                .child(
+                    Label::new(name)
+                        .size(LabelSize::XSmall)
+                        .weight(FontWeight::MEDIUM)
+                        .color(Color::Default),
+                )
+                .child(
+                    div()
+                        .id("clear-active-wolinet-agent-pill")
+                        .cursor_pointer()
+                        .pl_0p5()
+                        .child(
+                            Icon::new(IconName::Close)
+                                .size(IconSize::XSmall)
+                                .color(Color::Muted),
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            language_model::set_active_wolinet_agent(None);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn render_wolinet_agents_grid(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let agents = language_model::live_wolinet_agents();
+        if agents.is_empty() {
+            return None;
+        }
+
+        let active_agent = language_model::active_wolinet_agent();
+        let active_id = active_agent.as_ref().map(|a| a.agent_id.clone());
+        let surface_bg = cx.theme().colors().elevated_surface_background;
+        let border_color = cx.theme().colors().border_variant;
+        let wolide_blue: gpui::Hsla = gpui::rgba(0x1163ecff).into();
+        let wolide_blue_soft: gpui::Hsla = gpui::rgba(0x1163ec1f).into();
+
+        let cards = agents.into_iter().enumerate().map(|(ix, agent)| {
+            let is_active = active_id.as_deref() == Some(agent.agent_id.as_str());
+            let (icon, accent_hex, tile_bg_hex, tile_border_hex) =
+                Self::wolinet_agent_visual(&agent);
+            let agent_id = agent.agent_id.clone();
+            let title = agent.name.clone();
+            let description = agent
+                .description
+                .clone()
+                .filter(|d| !d.trim().is_empty())
+                .unwrap_or_else(|| "Specialized Wolinet AI assistant".to_string());
+
+            h_flex()
+                .id(("wolinet-agent-card", ix))
+                .flex_1()
+                .min_w(px(210.))
+                .max_w(px(360.))
+                .px_3()
+                .py_2p5()
+                .gap_2p5()
+                .rounded_xl()
+                .items_center()
+                .cursor_pointer()
+                .bg(if is_active {
+                    wolide_blue_soft
+                } else {
+                    surface_bg
+                })
+                .border_1()
+                .border_color(if is_active {
+                    wolide_blue
+                } else {
+                    border_color
+                })
+                .hover(move |style| style.border_color(wolide_blue))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    language_model::toggle_active_wolinet_agent(&agent_id);
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .w(px(34.))
+                        .h(px(34.))
+                        .flex_none()
+                        .rounded_lg()
+                        .bg(gpui::rgba(tile_bg_hex))
+                        .border_1()
+                        .border_color(gpui::rgba(tile_border_hex))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Icon::new(icon)
+                                .size(IconSize::Small)
+                                .color(Color::Custom(gpui::rgba(accent_hex).into())),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            h_flex()
+                                .min_w_0()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div().min_w_0().flex_1().child(
+                                        Label::new(title)
+                                            .size(LabelSize::Small)
+                                            .weight(FontWeight::SEMIBOLD)
+                                            .single_line()
+                                            .truncate(),
+                                    ),
+                                )
+                                .when(is_active, |this| {
+                                    this.child(
+                                        div()
+                                            .px_1p5()
+                                            .py_0p5()
+                                            .rounded_full()
+                                            .bg(wolide_blue)
+                                            .child(
+                                                Label::new("ON")
+                                                    .size(LabelSize::XSmall)
+                                                    .weight(FontWeight::BOLD)
+                                                    .color(Color::Custom(
+                                                        gpui::rgba(0xffffffff).into(),
+                                                    )),
+                                            ),
+                                    )
+                                }),
+                        )
+                        .child(
+                            Label::new(description)
+                                .size(LabelSize::XSmall)
+                                .color(Color::Muted)
+                                .single_line()
+                                .truncate(),
+                        ),
+                )
+        });
+
+        Some(
+            v_flex()
+                .w_full()
+                .gap_2p5()
+                .child(h_flex().w_full().flex_wrap().gap_2p5().children(cards))
+                .when_some(active_agent, |this, active| {
+                    this.child(
+                        h_flex()
+                            .w_full()
+                            .justify_center()
+                            .items_center()
+                            .gap_2()
                             .child(
-                                h_flex()
-                                    .min_w_0()
-                                    .flex_wrap()
-                                    .gap_0p5()
-                                    .child(self.render_add_context_button(cx))
-                                    .child(self.render_follow_toggle(cx))
-                                    .map(|this| match &self.config_options_view {
-                                        Some(config_view) => this
-                                            .children(config_view.read(cx).response_controls(cx)),
-                                        None => this
-                                            .children(self.render_fast_mode_control(cx))
-                                            .children(self.render_thinking_control(cx)),
-                                    }),
+                                Label::new(format!(
+                                    "Active agent: {} — choose any model above and enter your task",
+                                    active.name
+                                ))
+                                .size(LabelSize::XSmall)
+                                .color(Color::Muted),
                             )
                             .child(
-                                h_flex()
-                                    .min_w_0()
-                                    .flex_wrap()
-                                    .gap_1()
-                                    .children(self.render_activity_status_label(cx))
-                                    .children(discard_draft_button)
-                                    .children(self.render_token_usage(cx))
-                                    .children(self.render_thread_only_indicator(cx))
-                                    .children(self.profile_selector.clone())
-                                    .map(|this| match self.config_options_view.clone() {
-                                        Some(config_view) => this.child(config_view),
-                                        None => this
-                                            .children(self.mode_selector.clone())
-                                            .children(self.model_selector.clone()),
-                                    })
-                                    .child(self.render_send_button(cx)),
+                                div()
+                                    .id("wolinet-clear-active-agent")
+                                    .cursor_pointer()
+                                    .child(
+                                        Label::new("Clear")
+                                            .size(LabelSize::XSmall)
+                                            .weight(FontWeight::MEDIUM)
+                                            .color(Color::Accent),
+                                    )
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        language_model::set_active_wolinet_agent(None);
+                                        cx.notify();
+                                    })),
                             ),
-                    ),
-            )
-            .into_any()
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     fn render_thread_only_indicator(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -13248,9 +13545,8 @@ impl ThreadView {
                 self.render_error_callout("Request Failed", message.clone(), true, false, cx)
             }
             ThreadError::MaxOutputTokens => self.render_error_callout(
-                "Output Limit Reached",
-                "The model stopped because it reached its maximum output length. \
-                You can ask it to continue where it left off."
+                "Response Paused",
+                "Wolide paused after a very long continuous output. Send \"continue\" to keep going from the exact stopping point."
                     .into(),
                 false,
                 false,

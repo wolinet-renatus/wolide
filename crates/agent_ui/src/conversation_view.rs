@@ -3993,7 +3993,7 @@ fn native_available_skills(
 
 fn placeholder_text(agent_name: &str, has_commands: bool) -> String {
     if agent_name == agent::ZED_AGENT_ID.as_ref() {
-        "Ask Wolide Agent anything, @ to include context, / for commands".to_string()
+        "How can I help you today?".to_string()
     } else if has_commands {
         format!(
             "Message {} — @ to include context, / for commands",
