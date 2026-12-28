@@ -795,8 +795,19 @@ impl Render for Onboarding {
                                     h_flex()
                                         .gap_2()
                                         .child(
-                                            Button::new("open_project_folder", "Open Project Folder")
+                                            Button::new("new_project_folder", "Create Project Folder")
                                                 .style(ButtonStyle::Filled)
+                                                .size(ButtonSize::Medium)
+                                                .on_click(|_, window, cx| {
+                                                    window.dispatch_action(
+                                                        workspace::NewProjectFolder.boxed_clone(),
+                                                        cx,
+                                                    );
+                                                }),
+                                        )
+                                        .child(
+                                            Button::new("open_project_folder", "Open Project Folder")
+                                                .style(ButtonStyle::Outlined)
                                                 .size(ButtonSize::Medium)
                                                 .on_click(|_, window, cx| {
                                                     window.dispatch_action(
@@ -807,7 +818,7 @@ impl Render for Onboarding {
                                         )
                                         .child(
                                             Button::new("finish_setup", "Continue to Workspace")
-                                                .style(ButtonStyle::Outlined)
+                                                .style(ButtonStyle::Subtle)
                                                 .size(ButtonSize::Medium)
                                                 .key_binding(KeyBinding::for_action_in(
                                                     &Finish,

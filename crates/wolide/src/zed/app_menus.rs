@@ -116,7 +116,8 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
             name: "File".into(),
             disabled: false,
             items: vec![
-                MenuItem::action("New", workspace::NewFile),
+                MenuItem::action("New File", workspace::NewFile),
+                MenuItem::action("New Project Folder…", workspace::NewProjectFolder),
                 MenuItem::action("New Window", workspace::NewWindow),
                 MenuItem::separator(),
                 MenuItem::action("Open File…", workspace::OpenFiles),

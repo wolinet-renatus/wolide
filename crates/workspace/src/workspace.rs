@@ -431,6 +431,8 @@ actions!(
         MoveFocusedPanelToNextPosition,
         /// Creates a new file.
         NewFile,
+        /// Creates a new project folder on disk and opens it as a workspace.
+        NewProjectFolder,
         /// Creates a new file in a vertical split.
         NewFileSplitVertical,
         /// Creates a new file in a horizontal split.
@@ -1087,6 +1089,30 @@ pub fn init(app_state: Arc<AppState>, cx: &mut App) {
                     == DefaultOpenBehavior::NewWindow,
                 cx,
             );
+        })
+        .on_action(|_: &NewProjectFolder, cx: &mut App| {
+            let app_state = AppState::global(cx);
+            let default_dir = std::env::home_dir()
+                .map(|home| {
+                    let docs = home.join("Documents");
+                    if docs.is_dir() { docs } else { home }
+                })
+                .unwrap_or_else(|| PathBuf::from("."));
+            let prompt = cx.prompt_for_new_path(&default_dir, Some("my-wolide-project"));
+            cx.spawn(async move |cx| {
+                let Some(path) = prompt.await.ok().and_then(|res| res.ok()).flatten() else {
+                    return;
+                };
+                if let Err(err) = app_state.fs.create_dir(&path).await {
+                    log::error!("Failed to create new project folder {}: {err:#}", path.display());
+                    return;
+                }
+                let open_task = cx.update(|cx| {
+                    open_paths(&[path], app_state.clone(), OpenOptions::default(), cx)
+                });
+                let _ = open_task.await.log_err();
+            })
+            .detach();
         });
 }
 
