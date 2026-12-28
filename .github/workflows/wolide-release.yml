@@ -30,6 +30,7 @@ on:
           - windows-x86_64
           - macos-aarch64
           - macos-x86_64
+          - macos-universal
           - linux-x86_64
 
 permissions:
@@ -44,6 +45,7 @@ env:
 jobs:
   build:
     name: Build (${{ matrix.artifact }})
+    if: ${{ github.event_name == 'push' || (github.event.inputs.platform || 'all') == 'all' || (github.event.inputs.platform || 'all') == matrix.artifact }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -195,113 +197,10 @@ jobs:
             dist/release/*.deb
             dist/release/*.tar.gz
 
-  package-macos-universal:
-    name: Package macOS Universal DMG
-    needs: build
-    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'failure') }}
-    runs-on: macos-15
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Resolve release version
-        id: meta
-        shell: bash
-        run: |
-          if [[ "${{ github.event_name }}" == "push" ]]; then
-            RAW="${{ github.ref_name }}"
-            echo "version=${RAW#wolide-v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=${{ github.event.inputs.version || '1.0.0' }}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Download macOS DMGs
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          path: dist/mac-inputs
-          merge-multiple: true
-
-      - name: Import Apple Developer ID certificate (optional)
-        shell: bash
-        env:
-          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-        run: |
-          if [[ -z "${APPLE_CERTIFICATE_P12_BASE64:-}" ]]; then
-            echo "No Apple Developer ID certificate secret configured; using clean ad-hoc signing."
-            exit 0
-          fi
-          KEYCHAIN_PATH="$RUNNER_TEMP/wolide-signing.keychain-db"
-          KEYCHAIN_PASS="wolide-ci-$(date +%s)"
-          echo "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-
-      - name: Build Universal macOS DMG
-        id: univ
-        shell: bash
-        env:
-          WOLIDE_CHANNEL: ${{ github.event.inputs.channel || 'stable' }}
-          WOLIDE_VERSION: ${{ steps.meta.outputs.version }}
-          WOLIDE_RELEASE_BASE: https://releases.wolinet.com/wolide
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-        run: |
-          X64_DMG="dist/mac-inputs/Wolide-${WOLIDE_VERSION}-x86_64.dmg"
-          ARM_DMG="dist/mac-inputs/Wolide-${WOLIDE_VERSION}-aarch64.dmg"
-          if [[ ! -f "$X64_DMG" && ! -f "$ARM_DMG" ]]; then
-            echo "No macOS DMGs built in this run; skipping universal packaging."
-            echo "built=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          mkdir -p dist/mac-inputs
-          if [[ ! -f "$X64_DMG" ]]; then
-            echo "Fetching existing x86_64 DMG from R2 to pair with newly built aarch64 DMG..."
-            curl -fSL -A "Wolide-CI/1.0" "${WOLIDE_RELEASE_BASE}/${WOLIDE_CHANNEL}/${WOLIDE_VERSION}/Wolide-${WOLIDE_VERSION}-x86_64.dmg" -o "$X64_DMG" || true
-          fi
-          if [[ ! -f "$ARM_DMG" ]]; then
-            echo "Fetching existing aarch64 DMG from R2 to pair with newly built x86_64 DMG..."
-            curl -fSL -A "Wolide-CI/1.0" "${WOLIDE_RELEASE_BASE}/${WOLIDE_CHANNEL}/${WOLIDE_VERSION}/Wolide-${WOLIDE_VERSION}-aarch64.dmg" -o "$ARM_DMG" || true
-          fi
-          if [[ ! -f "$X64_DMG" || ! -f "$ARM_DMG" ]]; then
-            echo "Both x86_64 and aarch64 DMGs not available; skipping universal packaging."
-            echo "built=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          MNT_X64="$RUNNER_TEMP/mnt-x64"
-          MNT_ARM="$RUNNER_TEMP/mnt-arm"
-          mkdir -p "$MNT_X64" "$MNT_ARM" "$RUNNER_TEMP/univ"
-          hdiutil attach -nobrowse -readonly -mountpoint "$MNT_X64" "$X64_DMG"
-          hdiutil attach -nobrowse -readonly -mountpoint "$MNT_ARM" "$ARM_DMG"
-          lipo -create \
-            "$MNT_X64/Wolide.app/Contents/MacOS/Wolide" \
-            "$MNT_ARM/Wolide.app/Contents/MacOS/Wolide" \
-            -output "$RUNNER_TEMP/univ/wolide"
-          chmod +x "$RUNNER_TEMP/univ/wolide"
-          lipo -info "$RUNNER_TEMP/univ/wolide"
-          hdiutil detach "$MNT_X64" -force || true
-          hdiutil detach "$MNT_ARM" -force || true
-          WOLIDE_ARCH=universal WOLIDE_SRC_BIN="$RUNNER_TEMP/univ/wolide" bash scripts/package-wolide-mac.sh
-          echo "built=true" >> "$GITHUB_OUTPUT"
-
-      - name: Upload Universal macOS DMG
-        if: steps.univ.outputs.built == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: wolide-macos-universal
-          path: dist/release/*universal*.dmg
-
   publish-r2:
-    name: Publish Installers to Cloudflare R2
-    needs: [build, package-macos-universal]
-    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'failure') }}
+    name: Publish Platform Installers to Cloudflare R2
+    needs: build
+    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'failure' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -340,4 +239,81 @@ jobs:
             echo "R2 secrets not configured in GitHub Actions."
             exit 1
           fi
+          if ! ls dist/release/*.{dmg,exe,msi,deb,tar.gz} >/dev/null 2>&1; then
+            echo "No platform artifacts produced in this run; skipping platform publish."
+            exit 0
+          fi
+          bash scripts/publish-wolide-r2.sh
+
+  package-macos-universal:
+    name: Package & Publish macOS Universal DMG (Non-Blocking)
+    needs: publish-r2
+    if: ${{ always() && (github.event_name == 'push' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'macos-x86_64' || github.event.inputs.platform == 'macos-aarch64' || github.event.inputs.platform == 'macos-universal') }}
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            RAW="${{ github.ref_name }}"
+            echo "version=${RAW#wolide-v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.version || '1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import Apple Developer ID certificate (optional)
+        shell: bash
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [[ -z "${APPLE_CERTIFICATE_P12_BASE64:-}" ]]; then
+            echo "No Apple Developer ID certificate secret configured; using clean ad-hoc signing."
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/wolide-signing.keychain-db"
+          KEYCHAIN_PASS="wolide-ci-$(date +%s)"
+          echo "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+      - name: Combine separate macOS DMGs from R2 into Universal DMG & publish
+        shell: bash
+        env:
+          WOLIDE_CHANNEL: ${{ github.event.inputs.channel || 'stable' }}
+          WOLIDE_VERSION: ${{ steps.meta.outputs.version }}
+          WOLIDE_RELEASE_BASE: https://releases.wolinet.com/wolide
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: wolinetai
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          mkdir -p dist/mac-inputs "$RUNNER_TEMP/mnt-x64" "$RUNNER_TEMP/mnt-arm" "$RUNNER_TEMP/univ"
+          X64_DMG="dist/mac-inputs/Wolide-${WOLIDE_VERSION}-x86_64.dmg"
+          ARM_DMG="dist/mac-inputs/Wolide-${WOLIDE_VERSION}-aarch64.dmg"
+          curl -fSL -A "Wolide-CI/1.0" "${WOLIDE_RELEASE_BASE}/${WOLIDE_CHANNEL}/${WOLIDE_VERSION}/Wolide-${WOLIDE_VERSION}-x86_64.dmg" -o "$X64_DMG"
+          curl -fSL -A "Wolide-CI/1.0" "${WOLIDE_RELEASE_BASE}/${WOLIDE_CHANNEL}/${WOLIDE_VERSION}/Wolide-${WOLIDE_VERSION}-aarch64.dmg" -o "$ARM_DMG"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt-x64" "$X64_DMG"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt-arm" "$ARM_DMG"
+          lipo -create \
+            "$RUNNER_TEMP/mnt-x64/Wolide.app/Contents/MacOS/Wolide" \
+            "$RUNNER_TEMP/mnt-arm/Wolide.app/Contents/MacOS/Wolide" \
+            -output "$RUNNER_TEMP/univ/wolide"
+          chmod +x "$RUNNER_TEMP/univ/wolide"
+          lipo -info "$RUNNER_TEMP/univ/wolide"
+          hdiutil detach "$RUNNER_TEMP/mnt-x64" -force || true
+          hdiutil detach "$RUNNER_TEMP/mnt-arm" -force || true
+          WOLIDE_ARCH=universal WOLIDE_SRC_BIN="$RUNNER_TEMP/univ/wolide" bash scripts/package-wolide-mac.sh
           bash scripts/publish-wolide-r2.sh
