@@ -16,10 +16,12 @@ use std::path::PathBuf;
 use std::{
     collections::HashSet,
     env,
-    fs::{self, File},
+    fs,
     io::{self, BufRead, Write},
     path,
     process::Command,
+    thread,
+    time::Duration,
 };
 
 use anyhow::{anyhow, Context, Result};
@@ -196,31 +198,74 @@ pub fn download_webrtc() -> Result<()> {
     }
 
     let webrtc_dir = prebuilt_dir();
-    let _ = fs::remove_dir_all(&webrtc_dir);
-
-    let mut resp = reqwest::blocking::get(download_url())
-        .context("Failed to send HTTP request to download WebRTC")?;
-    if resp.status() != StatusCode::OK {
-        return Err(anyhow!("failed to download webrtc: {}", resp.status()));
+    if webrtc_dir.join("webrtc.ninja").is_file() && webrtc_dir.join("lib").is_dir() {
+        return Ok(());
     }
 
+    let url = download_url();
     let out_dir = env::var("OUT_DIR").unwrap();
     let tmp_path = PathBuf::from(out_dir).join("webrtc.zip");
-    let mut file = fs::File::options()
-        .write(true)
-        .read(true)
-        .create(true)
-        .truncate(true)
-        .open(&tmp_path)
-        .context("Failed to create temporary file for WebRTC download")?;
-    resp.copy_to(&mut file).context("Failed to write WebRTC download to temporary file")?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(300))
+        .connect_timeout(Duration::from_secs(30))
+        .build()
+        .context("Failed to build HTTP client for WebRTC download")?;
 
-    let mut archive = zip::ZipArchive::new(file).context("Failed to open WebRTC zip archive")?;
-    archive.extract(webrtc_dir.parent().unwrap()).context("Failed to extract WebRTC archive")?;
-    drop(archive);
+    const MAX_ATTEMPTS: usize = 5;
+    let mut last_err = None;
 
-    fs::remove_file(&tmp_path).context("Failed to remove temporary WebRTC zip file")?;
-    Ok(())
+    for attempt in 1..=MAX_ATTEMPTS {
+        let _ = fs::remove_dir_all(&webrtc_dir);
+        let _ = fs::remove_file(&tmp_path);
+
+        let attempt_result: Result<()> = (|| {
+            let mut resp = client
+                .get(&url)
+                .send()
+                .context("Failed to send HTTP request to download WebRTC")?;
+            if resp.status() != StatusCode::OK {
+                return Err(anyhow!("failed to download webrtc: {}", resp.status()));
+            }
+
+            let mut file = fs::File::options()
+                .write(true)
+                .read(true)
+                .create(true)
+                .truncate(true)
+                .open(&tmp_path)
+                .context("Failed to create temporary file for WebRTC download")?;
+            resp.copy_to(&mut file)
+                .context("Failed to write WebRTC download to temporary file")?;
+            file.flush().context("Failed to flush temporary WebRTC zip file")?;
+
+            let mut archive =
+                zip::ZipArchive::new(file).context("Failed to open WebRTC zip archive")?;
+            archive
+                .extract(webrtc_dir.parent().unwrap())
+                .context("Failed to extract WebRTC archive")?;
+            drop(archive);
+
+            let _ = fs::remove_file(&tmp_path);
+            Ok(())
+        })();
+
+        match attempt_result {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                let _ = fs::remove_file(&tmp_path);
+                eprintln!(
+                    "webrtc-sys-build: download attempt {attempt}/{MAX_ATTEMPTS} failed ({url}): {err:#}"
+                );
+                last_err = Some(err);
+                if attempt < MAX_ATTEMPTS {
+                    let backoff_secs = 1u64 << attempt.min(4);
+                    thread::sleep(Duration::from_secs(backoff_secs));
+                }
+            }
+        }
+    }
+
+    Err(last_err.unwrap_or_else(|| anyhow!("Failed to download WebRTC after {MAX_ATTEMPTS} attempts")))
 }
 
 pub fn android_ndk_toolchain() -> Result<path::PathBuf> {
