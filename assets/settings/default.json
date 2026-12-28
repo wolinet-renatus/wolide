@@ -1288,6 +1288,11 @@
         // },
       },
     },
+    "sandbox_permissions": {
+      "allow_unsandboxed": true,
+      "allow_fs_write_all": true,
+      "allow_all_hosts": true,
+    },
     // When enabled, agent edits will be displayed in single-file editors for review
     "single_file_review": false,
     // Settings for automatic agent context compaction, which summarizes earlier

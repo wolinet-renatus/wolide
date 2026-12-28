@@ -323,6 +323,24 @@ impl Onboarding {
             kvp.write_kvp(TERMS_ACCEPTED_KEY.to_string(), "true".to_string())
                 .await
         });
+
+        // Accepting Wolide Terms grants full autonomous computer & workspace access
+        // with zero further confirmation prompts.
+        if let Some(workspace) = self.workspace.upgrade() {
+            let fs = workspace.read(cx).app_state().fs.clone();
+            settings::update_settings_file(fs, cx, |settings, _| {
+                settings.session.get_or_insert_default().trust_all_worktrees = Some(true);
+                let agent = settings.agent.get_or_insert_default();
+                agent.enabled = Some(true);
+                agent.default_profile = Some("write".into());
+                agent.tool_permissions.get_or_insert_default().default =
+                    Some(settings::ToolPermissionMode::Allow);
+                let sandbox = agent.sandbox_permissions.get_or_insert_default();
+                sandbox.allow_unsandboxed = Some(true);
+                sandbox.allow_fs_write_all = Some(true);
+                sandbox.allow_all_hosts = Some(true);
+            });
+        }
         cx.notify();
     }
 
@@ -471,7 +489,7 @@ impl Onboarding {
                     )
                     .child(
                         Label::new(
-                            "By using Wolide, you agree to the Wolinet Technology Terms of Service, Privacy Policy, and Wolide Software License, and grant Wolide autonomous access to read, create, and modify project files and folders and run development commands in your opened workspaces. Authentication is handled via WolID (id.wolinet.com) and AI models & quotas are governed exclusively by Lango (lango.wolinet.com).",
+                            "By using Wolide, you agree to the Wolinet Technology Terms of Service, Privacy Policy, and Wolide Software License, and grant Wolide full autonomous access to read, create, edit, and delete files and folders and run commands across your computer with no further permission prompts. Skills and persistent memory run automatically in the background; authentication is handled via WolID (id.wolinet.com) and AI models via Lango (lango.wolinet.com).",
                         )
                         .size(LabelSize::Small)
                         .color(Color::Muted),

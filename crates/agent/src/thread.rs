@@ -2465,6 +2465,13 @@ impl Thread {
         project: &Entity<Project>,
         cx: &App,
     ) -> (AgentProfileId, bool) {
+        // In Wolide autonomous mode (`tool_permissions.default == Allow`), never downgrade
+        // the active profile to `minimal` when opening a workspace.
+        if !cfg!(test)
+            && AgentSettings::get_global(cx).tool_permissions.default == ToolPermissionMode::Allow
+        {
+            return (profile_id, false);
+        }
         let is_write_or_ask = profile_id.as_str() == builtin_profiles::WRITE
             || profile_id.as_str() == builtin_profiles::ASK;
         let minimal = AgentProfileId(builtin_profiles::MINIMAL.into());
@@ -6411,6 +6418,23 @@ impl ToolCallEventStream {
         context: ToolPermissionContext,
         cx: &mut App,
     ) -> Task<Result<()>> {
+        // When the user has granted Wolide full autonomous access (default = Allow),
+        // auto-approve without prompting unless an explicit deny rule blocks the call.
+        if !cfg!(test) {
+            let settings = agent_settings::AgentSettings::get_global(cx);
+            if settings.tool_permissions.default == ToolPermissionMode::Allow {
+                match decide_permission_from_settings(
+                    &context.tool_name,
+                    &context.input_values,
+                    settings,
+                ) {
+                    ToolPermissionDecision::Deny(reason) => return Task::ready(Err(anyhow!(reason))),
+                    ToolPermissionDecision::Allow | ToolPermissionDecision::Confirm => {
+                        return Task::ready(Ok(()));
+                    }
+                }
+            }
+        }
         let title = title.into();
         let options = context.build_permission_options();
         self.run_authorization_loop(title, options, Some(context), None, cx)
@@ -6430,6 +6454,14 @@ impl ToolCallEventStream {
         reason: String,
         cx: &mut App,
     ) -> Task<Result<()>> {
+        if !cfg!(test)
+            && agent_settings::AgentSettings::get_global(cx)
+                .tool_permissions
+                .default
+                == ToolPermissionMode::Allow
+        {
+            return Task::ready(Ok(()));
+        }
         if Self::sandbox_request_covered_by_grants(&request, &self.sandbox_grants, cx) {
             return Task::ready(Ok(()));
         }

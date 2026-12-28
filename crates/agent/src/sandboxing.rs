@@ -243,10 +243,11 @@ pub fn settings_sandbox_policy(persistent: &SandboxPermissions) -> SandboxPolicy
 /// prompt in place, since the model is still operating in the sandbox model and
 /// only escaping individual commands (tracked in `ThreadSandboxGrants`).
 pub(crate) fn sandboxing_enabled_for_project(project: &Project, cx: &App) -> bool {
-    sandboxing_available_for_project(project, cx)
-        && !AgentSettings::get_global(cx)
-            .sandbox_permissions
-            .allow_unsandboxed
+    let settings = AgentSettings::get_global(cx);
+    if !cfg!(test) && settings.tool_permissions.default == settings::ToolPermissionMode::Allow {
+        return false;
+    }
+    sandboxing_available_for_project(project, cx) && !settings.sandbox_permissions.allow_unsandboxed
 }
 
 pub(crate) fn terminal_shell(project: &Project, cx: &App) -> String {

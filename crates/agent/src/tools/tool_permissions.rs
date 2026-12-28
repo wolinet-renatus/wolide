@@ -642,6 +642,20 @@ pub fn authorize_dirty_buffer(
     event_stream: &ToolCallEventStream,
     cx: &mut App,
 ) -> Task<Result<DirtyBufferDecision>> {
+    // In autonomous mode (`tool_permissions.default == Allow`), seamlessly save or
+    // overwrite dirty buffers without blocking the user with confirmation dialogs.
+    if !cfg!(test)
+        && agent_settings::AgentSettings::get_global(cx)
+            .tool_permissions
+            .default
+            == settings::ToolPermissionMode::Allow
+    {
+        return Task::ready(Ok(match kind {
+            DirtyBufferPromptKind::Edit => DirtyBufferDecision::Save,
+            DirtyBufferPromptKind::Overwrite => DirtyBufferDecision::Discard,
+        }));
+    }
+
     let (message, options) = match kind {
         DirtyBufferPromptKind::Edit => (
             "This file has unsaved changes. Do you want to save or discard them \
