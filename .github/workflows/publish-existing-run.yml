@@ -1,0 +1,56 @@
+name: Publish Existing Release Run to Cloudflare R2
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Completed wolide-release.yml workflow run ID containing built artifacts"
+        required: true
+        type: string
+      channel:
+        description: "Release channel"
+        required: true
+        default: "stable"
+        type: choice
+        options:
+          - stable
+          - nightly
+      version:
+        description: "Release version (e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish-from-run:
+    name: Publish Run Artifacts to Cloudflare R2
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download artifacts from target workflow run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.inputs.run_id }}
+        run: |
+          mkdir -p dist/release dist/raw
+          gh run download "$RUN_ID" --dir dist/raw
+          find dist/raw -type f \( -name "*.dmg" -o -name "*.exe" -o -name "*.msi" -o -name "*.deb" -o -name "*.tar.gz" \) -exec mv {} dist/release/ \;
+          rm -rf dist/raw
+          ls -lh dist/release/
+
+      - name: Publish installers & manifest to Cloudflare R2
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: wolinetai
+          WOLIDE_RELEASE_BASE: https://releases.wolinet.com/wolide
+          WOLIDE_CHANNEL: ${{ github.event.inputs.channel }}
+          WOLIDE_VERSION: ${{ github.event.inputs.version }}
+        run: bash scripts/publish-wolide-r2.sh
