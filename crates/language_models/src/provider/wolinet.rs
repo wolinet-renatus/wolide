@@ -218,7 +218,10 @@ async fn exchange_wolid_code(
             .context("failed to contact wolide.wolinet.com/api/wolid/exchange")?;
         let bridge_status = bridge_resp.status();
         let mut bridge_body = String::new();
-        bridge_resp.body_mut().read_to_string(&mut bridge_body).await?;
+        bridge_resp
+            .body_mut()
+            .read_to_string(&mut bridge_body)
+            .await?;
         if bridge_status.is_success() {
             let parsed: BridgeExchangeResponse = serde_json::from_str(&bridge_body)
                 .context("failed to parse Wolide auth bridge response")?;
@@ -267,7 +270,10 @@ async fn exchange_wolid_code(
             .context("failed to contact id.wolinet.com token endpoint")?;
         let token_status = token_resp.status();
         let mut token_body = String::new();
-        token_resp.body_mut().read_to_string(&mut token_body).await?;
+        token_resp
+            .body_mut()
+            .read_to_string(&mut token_body)
+            .await?;
         if !token_status.is_success() {
             return Err(anyhow!(
                 "WolID token exchange failed (HTTP {token_status}): {token_body}"
@@ -363,7 +369,9 @@ fn humanize_model_identifier(raw: &str, is_agent: bool) -> String {
             "ux" => "UX".to_string(),
             "api" => "API".to_string(),
             "sql" => "SQL".to_string(),
-            _ if token.chars().all(|c| c.is_ascii_digit() || c == 'b' || c == 'B')
+            _ if token
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == 'b' || c == 'B')
                 && token.chars().any(|c| c.is_ascii_digit()) =>
             {
                 token.to_ascii_uppercase()
@@ -499,9 +507,9 @@ fn is_chat_capable_model(entry: &ModelEntry) -> bool {
 
 impl WolinetModelDescriptor {
     fn from_entry(entry: ModelEntry) -> Self {
-        let is_agent = entry.is_agent.unwrap_or_else(|| {
-            entry.id.starts_with("agent_wl_") || entry.id.starts_with("agent-")
-        });
+        let is_agent = entry
+            .is_agent
+            .unwrap_or_else(|| entry.id.starts_with("agent_wl_") || entry.id.starts_with("agent-"));
         let display_name = format_model_display_name(
             &entry.id,
             entry.display_name.as_deref(),
@@ -593,7 +601,9 @@ struct RawWolinetAgent {
     category: Option<String>,
 }
 
-fn parse_wolinet_agents_payload(value: serde_json::Value) -> Vec<language_model::WolinetAgentDescriptor> {
+fn parse_wolinet_agents_payload(
+    value: serde_json::Value,
+) -> Vec<language_model::WolinetAgentDescriptor> {
     let raw_list = value
         .get("agents")
         .and_then(|v| v.as_array())
@@ -609,7 +619,11 @@ fn parse_wolinet_agents_payload(value: serde_json::Value) -> Vec<language_model:
         let Ok(raw) = serde_json::from_value::<RawWolinetAgent>(item) else {
             continue;
         };
-        let Some(agent_id) = raw.agent_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
+        let Some(agent_id) = raw
+            .agent_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
         if !seen.insert(agent_id.to_ascii_lowercase()) {
@@ -623,10 +637,22 @@ fn parse_wolinet_agents_payload(value: serde_json::Value) -> Vec<language_model:
         out.push(language_model::WolinetAgentDescriptor {
             agent_id,
             name,
-            model_id: raw.model_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-            description: raw.description.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-            system_prompt: raw.system_prompt.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-            category: raw.category.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            model_id: raw
+                .model_id
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            description: raw
+                .description
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            system_prompt: raw
+                .system_prompt
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            category: raw
+                .category
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
         });
     }
     out
@@ -647,7 +673,9 @@ async fn fetch_live_wolinet_agents(
 
     if agents.is_empty() {
         let templates_url = format!("{LANGO_AGENTS_URL}/templates");
-        if let Ok(val) = lango_http_json(http_client, Method::GET, &templates_url, api_key, None).await {
+        if let Ok(val) =
+            lango_http_json(http_client, Method::GET, &templates_url, api_key, None).await
+        {
             agents = parse_wolinet_agents_payload(val);
         }
     }
@@ -828,11 +856,8 @@ impl State {
                 format!("desktop:{port}:{}", pkce.state),
             ),
         };
-        let auth_url = match build_wolid_authorize_url(
-            &redirect_uri,
-            &pkce.code_challenge,
-            &state,
-        ) {
+        let auth_url = match build_wolid_authorize_url(&redirect_uri, &pkce.code_challenge, &state)
+        {
             Ok(url) => url,
             Err(error) => {
                 self.wolid_login_in_progress = false;
@@ -945,10 +970,11 @@ impl State {
         }
         let http_client = self.http_client.clone();
         self.fetch_models_task = Some(cx.spawn(async move |this, cx| {
-            let (result, agents_result) = futures::join!(
+            let (result, agents_result) = futures::future::join(
                 fetch_assigned_models(http_client.as_ref(), &api_key),
                 fetch_live_wolinet_agents(http_client.as_ref(), &api_key),
-            );
+            )
+            .await;
             if let Ok(agents) = agents_result {
                 log::info!(
                     "Loaded {} live Wolinet specialist agents from Lango",
@@ -1278,14 +1304,11 @@ impl Render for WolinetConfigurationView {
                 .gap_2()
                 .justify_between()
                 .child(
-                    v_flex()
-                        .gap_0p5()
-                        .child(Label::new("WolID Account"))
-                        .child(
-                            Label::new("Sign in or create your free WolID account to get started.")
-                                .size(LabelSize::Small)
-                                .color(Color::Muted),
-                        ),
+                    v_flex().gap_0p5().child(Label::new("WolID Account")).child(
+                        Label::new("Sign in or create your free WolID account to get started.")
+                            .size(LabelSize::Small)
+                            .color(Color::Muted),
+                    ),
                 )
                 .child(
                     Button::new(
@@ -1586,6 +1609,10 @@ mod tests {
         let models = normalize_lango_models(raw.data);
         let names: Vec<&str> = models.iter().map(|m| m.display_name.as_str()).collect();
         assert_eq!(names, vec!["Wolinet Max", "Wolinet Coder"]);
-        assert!(models.iter().all(|m| !m.display_name.contains('_') && !m.is_agent));
+        assert!(
+            models
+                .iter()
+                .all(|m| !m.display_name.contains('_') && !m.is_agent)
+        );
     }
 }

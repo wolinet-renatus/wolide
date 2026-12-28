@@ -257,7 +257,9 @@ jobs:
             echo "R2 secrets not configured in GitHub Actions."
             exit 1
           fi
-          if ! ls dist/release/*.{dmg,exe,msi,deb,tar.gz} >/dev/null 2>&1; then
+          shopt -s nullglob
+          ARTIFACTS=(dist/release/*.dmg dist/release/*.exe dist/release/*.msi dist/release/*.deb dist/release/*.tar.gz)
+          if [[ ${#ARTIFACTS[@]} -eq 0 ]]; then
             echo "No platform artifacts produced in this run; skipping platform publish."
             exit 0
           fi
