@@ -218,7 +218,7 @@ jobs:
   publish-r2:
     name: Publish Platform Installers to Cloudflare R2
     needs: build
-    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'failure' || needs.build.result == 'skipped') }}
+    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'failure' || needs.build.result == 'cancelled' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
