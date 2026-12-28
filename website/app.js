@@ -212,6 +212,9 @@ async function hydrateReleaseManifest() {
       pill.textContent = `Wolide v${manifest.version} is now available`;
     }
 
+    const macUniversalAsset = assets.find(
+      (a) => a.path && a.path.includes("universal") && a.path.endsWith(".dmg"),
+    );
     const macArmAsset = assets.find(
       (a) => a.path && a.path.includes("aarch64") && a.path.endsWith(".dmg"),
     );
@@ -309,13 +312,15 @@ async function hydrateReleaseManifest() {
         ? { asset: windowsAsset, label: "Download for Windows (x64)" }
         : detected === "linux" && (linuxDebAsset || linuxTarAsset)
           ? { asset: linuxDebAsset || linuxTarAsset, label: "Download for Linux (x64)" }
-          : detected === "macos-arm64" && macArmAsset
-            ? { asset: macArmAsset, label: "Download for macOS (Apple Silicon)" }
-            : macIntelAsset
-              ? { asset: macIntelAsset, label: "Download for macOS (Intel)" }
-              : macArmAsset
-                ? { asset: macArmAsset, label: "Download for macOS" }
-                : null;
+          : macUniversalAsset
+            ? { asset: macUniversalAsset, label: "Download for macOS (Universal)" }
+            : detected === "macos-arm64" && macArmAsset
+              ? { asset: macArmAsset, label: "Download for macOS (Apple Silicon)" }
+              : macIntelAsset
+                ? { asset: macIntelAsset, label: "Download for macOS (Intel)" }
+                : macArmAsset
+                  ? { asset: macArmAsset, label: "Download for macOS" }
+                  : null;
     if (heroChoice && primaryBtn && primaryLabel) {
       primaryBtn.href = heroChoice.asset.url;
       primaryLabel.textContent = heroChoice.label;
